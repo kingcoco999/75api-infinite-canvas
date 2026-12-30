@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ArchivePublishError, importProjectArchive } from "@workbench/lib/canvas/work-archive";
 import { CanvasDeleteProjectsDialog } from "@workbench/components/canvas/canvas-delete-projects-dialog";
 import { CanvasProjectCard } from "@workbench/components/canvas/canvas-project-card";
+import { TeamCanvas } from "@workbench/components/canvas/team-canvas";
 import { AnimatedContent, ClickSpark, FadeContent, Skeleton } from "@workbench/components/ui/react-bits";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@workbench/stores/canvas/use-canvas-ui-store";
@@ -77,6 +78,7 @@ export default function CanvasPage() {
                             <h1 className="mt-3 text-3xl font-semibold">无限画布</h1>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
+                            <TeamCanvas />
                             {selectedIds.length ? (
                                 <>
                                     <Button variant="outline" disabled={!hydrated} onClick={() => void exportProjects(projects.filter((project) => selectedIds.includes(project.id)), `无限画布-${selectedIds.length}`)}>

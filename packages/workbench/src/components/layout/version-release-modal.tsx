@@ -59,14 +59,14 @@ function UpdateSourceSettings({ source, saveSource }: Pick<ReturnType<typeof use
             save(next);
         }}>
             <div className="flex gap-2">
-                <label className="min-w-0 flex-1 space-y-1 text-xs font-medium">GitHub 公开仓库
+                <label className="min-w-0 flex-1 space-y-1 text-xs font-medium">GitHub 仓库
                     <Input name="repository" defaultValue={source?.repository} placeholder="https://github.com/用户名/仓库名" autoComplete="off" required />
                 </label>
                 <label className="w-1/4 space-y-1 text-xs font-medium">分支
                     <Input name="branch" defaultValue={source?.branch ?? "main"} placeholder="main" autoComplete="off" />
                 </label>
             </div>
-            <p className="text-xs leading-5 opacity-70">本机每 5 分钟检查仓库根目录的 VERSION 和 CHANGELOG.md。请勿填写密钥。要分发给其他电脑，保存后导出更新源，把文件放入源码根目录。</p>
+            <p className="text-xs leading-5 opacity-70">每 5 分钟检查一次。默认私有仓库使用本机 GitHub CLI 登录权限，其他更新源需公开可读。请勿填写密钥。</p>
             {message && <p role="alert" className="text-xs text-destructive">{message}</p>}
             <div className="flex flex-wrap justify-end gap-1">
                 {source && <Button variant="ghost" size="sm" type="button" className="mr-auto" onClick={() => save(null)}>{defaultSource ? "恢复默认" : "清除更新源"}</Button>}

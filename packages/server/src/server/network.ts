@@ -14,6 +14,9 @@ export function mountNetwork(app: Express) {
         if (typeof req.query.url !== "string" || !URL.canParse(req.query.url)) return void res.status(400).json(failure);
         const target = new URL(req.query.url);
         if (!["http:", "https:"].includes(target.protocol) || target.username || target.password || target.origin === `http://${req.headers.host}`) return void res.status(400).json(failure);
+        // Team snapshots go directly to the selected office host, never through an environment HTTP proxy.
+        const officeTeam = scoped && target.protocol === "http:" && target.port === "17479" &&
+            /^\/v1\/team(?:\/|$)/.test(target.pathname) && /^(127\.0\.0\.1$|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(target.hostname);
         const controller = new AbortController();
         req.on("aborted", () => controller.abort());
         res.on("close", () => { if (!res.writableEnded) controller.abort(); });
@@ -25,6 +28,7 @@ export function mountNetwork(app: Express) {
             const upstream = await axios.request<Readable>({
                 url: target.href, method: req.method, headers,
                 ...(scoped && { maxRedirects: 0 }),
+                ...(officeTeam && { proxy: false as const }),
                 data: req.headers["content-length"] || req.headers["transfer-encoding"] ? req : undefined,
                 responseType: "stream", validateStatus: () => true, signal: controller.signal,
             });

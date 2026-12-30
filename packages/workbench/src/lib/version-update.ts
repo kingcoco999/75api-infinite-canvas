@@ -9,7 +9,7 @@ export function parseUpdateSource(repository: string, branch = "main"): UpdateSo
     if (typeof repository !== "string" || typeof branch !== "string") return null;
     const path = repository.trim().replace(/^https:\/\/github\.com\//i, "").replace(/\/$/, "").replace(/\.git$/i, "");
     const ref = branch.trim() || "main";
-    // 仅接受 GitHub 公开仓库路径，拒绝凭据、查询串、相对路径和任意远端 URL。
+    // 仅接受 GitHub 仓库路径，拒绝凭据、查询串、相对路径和任意远端 URL。
     if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+$/i.test(path) || /\/\.{1,2}$/.test(path)) return null;
     if (!/^[a-z0-9_][a-z0-9_./-]*$/i.test(ref) || ref.includes("..") || ref.split("/").some(part => !part || part.startsWith(".") || part.endsWith("."))) return null;
     return { repository: path, branch: ref };
@@ -51,7 +51,17 @@ export function compareVersions(current: string, remote: string, changelog: stri
 export async function fetchUpdate(source: UpdateSource, current: string, signal: AbortSignal) {
     const { raw } = updateUrls(source);
     const stamp = Date.now();
+    const privateRepo = source.repository.toLowerCase() === "kingcoco999/75api-infinite-canvas" && source.branch === "main";
     const read = async (file: string) => {
+        if (privateRepo) {
+            const response = await fetch("/__canvas75/updates/" + file, {
+                signal, cache: "no-store", credentials: "omit", headers: { "x-canvas75-check": "1" },
+            });
+            if (!response.ok || !response.headers.get("content-type")?.startsWith("text/plain")) {
+                throw new Error("私有仓库检查失败。请重启开发版，确认本机 GitHub CLI 已登录且有仓库读取权限。");
+            }
+            return response.text();
+        }
         const response = await fetch(network.url(`${raw}/${file}?check=${stamp}`), {
             signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
         });
