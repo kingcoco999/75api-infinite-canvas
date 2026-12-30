@@ -5,7 +5,7 @@ import type { CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 
 export const summarySchema = z.object({
     name: z.string(), title: z.string(), count: z.number().int().nonnegative(),
-    missing: z.number().int().nonnegative(), prompts: z.boolean(),
+    missing: z.number().int().nonnegative(), prompts: z.boolean(), personal: z.boolean().optional(), revision:z.string().optional(),
 });
 export const snapshotSchema = z.object({
     summary: summarySchema,
@@ -13,7 +13,8 @@ export const snapshotSchema = z.object({
         id: z.number().int().nonnegative(), kind: z.enum(["image", "video", "text", "audio", "group", "other"]),
         title: z.string(), x: z.number().finite(), y: z.number().finite(),
         width: z.number().finite().positive(), height: z.number().finite().positive(),
-        text: z.string().optional(), prompt: z.string().optional(),
+        text: z.string().optional(), prompt: z.string().optional(), uid: z.string().optional(),
+        original: z.boolean().optional(), model:z.string().optional(), status:z.string().optional(), count:z.number().optional(),
         preview: z.string().regex(/^data:image\/(webp|png|jpeg);base64,[a-zA-Z0-9+/]+=*$/).optional(),
     })),
     links: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()])),
@@ -32,7 +33,18 @@ async function previewFor(key: string | undefined, inline: string | undefined, v
     if (preview) return blobToDataUrl(preview);
 }
 
-export async function captureTeamSnapshot(project: CanvasProject, name: string, prompts: boolean, signal: AbortSignal): Promise<TeamSnapshot> {
+// Only resolve local raster assets referenced by the project. A large image or
+// exhausted snapshot budget falls back to the existing thumbnail path.
+async function primaryImage(key: string | undefined, inline: string | undefined, budget: number) {
+    const limit=Math.min(4*1024*1024,budget);
+    if (limit<=0) return;
+    const blob=key ? await getImageBlob(key).catch(()=>undefined) : undefined;
+    if(blob && blob.size<=limit && /^image\/(png|jpeg|webp)$/i.test(blob.type))return blobToDataUrl(blob);
+    if(inline && inline.length<limit*4/3 && /^data:image\/(png|jpeg|webp);base64,/i.test(inline))return inline;
+}
+
+export async function captureTeamSnapshot(project: Pick<CanvasProject, "nodes" | "title" | "connections">, name: string, prompts: boolean, signal: AbortSignal, personal=false): Promise<TeamSnapshot> {
+    let budget=24*1024*1024;
     const nodes: TeamSnapshot["nodes"] = [];
     const ids = new Map(project.nodes.map(({ id }, i) => [id, i]));
     let missing = 0;
@@ -43,7 +55,16 @@ export async function captureTeamSnapshot(project: CanvasProject, name: string, 
         const item: TeamSnapshot["nodes"][number] = {
             id, kind, title: node.title, x: node.position.x, y: node.position.y, width: node.width, height: node.height,
         };
-        if (prompts && kind !== "other") item.prompt = meta?.composerContent || meta?.prompt;
+        if (personal) {
+            item.uid=node.id;
+            if(typeof meta?.model==="string")item.model=meta.model;
+            if(typeof meta?.status==="string")item.status=meta.status;
+            if(typeof meta?.count==="number")item.count=meta.count;
+        }
+        if (prompts && kind !== "other") {
+            const value=[meta?.composerContent,meta?.prompt].find(v=>typeof v==="string" && v.trim());
+            if(typeof value==="string")item.prompt=value;
+        }
         if (kind === "text") {
             const primary = meta?.texts?.find(t => t.id === meta.primaryTextId);
             item.text = primary?.content || meta?.content || meta?.texts?.[0]?.content;
@@ -51,7 +72,16 @@ export async function captureTeamSnapshot(project: CanvasProject, name: string, 
         if (kind === "image" || kind === "video") {
             const primary = kind === "image" ? meta?.images?.find(image => image.id === meta.primaryImageId) : undefined;
             const image = primary ?? (kind === "image" && !meta?.storageKey && !meta?.content ? meta?.images?.[0] : undefined);
-            item.preview = await previewFor(image?.storageKey ?? meta?.storageKey, image?.content ?? meta?.content, kind === "video").catch(() => undefined);
+            const key=image?.storageKey ?? meta?.storageKey, inline=image?.content ?? meta?.content;
+            if (personal && kind==="image") {
+                const source=await primaryImage(key,inline,budget).catch(()=>undefined);
+                if (source && /^data:image\/(webp|png|jpeg);base64,/i.test(source)) {
+                    item.preview=source;
+                    item.original=true;
+                    budget-=Math.ceil(source.length*0.75);
+                }
+            }
+            if (!item.preview) item.preview=await previewFor(key,inline,kind==="video").catch(()=>undefined);
             if (!item.preview) missing++;
         }
         nodes.push(item);
@@ -63,5 +93,5 @@ export async function captureTeamSnapshot(project: CanvasProject, name: string, 
         if (from !== undefined && to !== undefined) links.push([from, to]);
     }
     signal.throwIfAborted();
-    return snapshotSchema.parse({ summary: { title: project.title, name, count: nodes.length, missing, prompts }, nodes, links });
+    return snapshotSchema.parse({ summary: { title: project.title, name, count: nodes.length, missing, prompts, personal }, nodes, links });
 }

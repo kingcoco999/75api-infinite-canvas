@@ -7,6 +7,8 @@
   "main": "main.mjs",
   "scripts": {
     "dev": "electron .",
+    "build:75": "node canvas75/build.mjs",
+    "kit:75": "node canvas75/team-kit.mjs",
     "build": "pnpm --filter @basketikun/infinite-canvas build && node build.mjs"
   },
   "devDependencies": {

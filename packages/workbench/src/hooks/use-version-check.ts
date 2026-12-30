@@ -14,6 +14,7 @@ function readPreference(key: string) {
 }
 
 function initialSource() {
+    if (import.meta.env.VITE_CANVAS75_DESKTOP === "1") return { repository: defaults.repository, branch: "releases" };
     const stored = readPreference(sourceKey);
     return parseUpdateSource(stored?.repository, stored?.branch) ?? defaultSource;
 }
@@ -55,6 +56,7 @@ export function useVersionCheck() {
             setError("");
             if (!update.behind && !update.ahead) next.syncedAt = Date.now();
             const notice = `${APP_VERSION}->${update.latestVersion}`;
+            if (manual && update.behind > 0 && import.meta.env.VITE_CANVAS75_DESKTOP === "1") setOpen(true);
             if (update.behind >= 2) {
                 if (manual || (next.notified !== notice && readHistory(source).notified !== notice)) setOpen(true);
                 next.notified = notice;
@@ -62,7 +64,8 @@ export function useVersionCheck() {
         } catch (cause) {
             if (controller.signal.aborted) return;
             setError(cause instanceof Error && /^(无法读取|VERSION)/.test(cause.message)
-                ? cause.message : "无法连接 GitHub，请检查网络后重试。");
+                ? cause.message : import.meta.env.VITE_CANVAS75_DESKTOP === "1" ? "无法连接 GitHub 或验证桌面更新签名，请稍后重试。" : "无法连接 GitHub，请检查网络后重试。");
+            if (manual && import.meta.env.VITE_CANVAS75_DESKTOP === "1") setOpen(true);
         } finally {
             if (active.current === controller) {
                 active.current = null;

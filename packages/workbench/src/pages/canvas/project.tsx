@@ -7,7 +7,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Group, LoaderCircle, Video } from "lucide-react";
 import { saveAs } from "file-saver";
 
-import { useConfigStore } from "@workbench/stores/use-config-store";
+import { useConfigStore, useEffectiveConfig } from "@workbench/stores/use-config-store";
 import { nanoid } from "nanoid";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
@@ -30,8 +30,11 @@ import { CanvasHoverPreview } from "@workbench/components/canvas/canvas-hover-pr
 import { CanvasChrome } from "@workbench/components/canvas/canvas-chrome";
 import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
+import { bindBoardEditor } from "@workbench/components/canvas/board-editor";
+import { bindStudio } from "@workbench/lib/canvas/studio-batch";
+import { studioEnabled } from "@workbench/lib/canvas/studio";
 import { CanvasSession } from "@workbench/lib/canvas/canvas-session";
-import { canvasApply, canvasUndo, canvasRedo, canvasSelect, canvasViewport, canvasFocusNode, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, commands, nodePreviewImage, canvasImportMedia, canvasInsertAsset } from "@infinite-canvas/plugin-sdk/builtin";
+import { canvasApply, canvasUndo, canvasRedo, canvasSelect, canvasViewport, canvasFocusNode, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, commands, nodePreviewImage, canvasImportMedia, canvasInsertAsset, nodeGenerate, nodeStop } from "@infinite-canvas/plugin-sdk/builtin";
 import type { CanvasAssetInput, CommandContext, PluginCommand } from "@infinite-canvas/plugin-sdk";
 import { executeCommand } from "@workbench/lib/plugins/commands";
 import { registerChangedCanvasAssets } from "@workbench/lib/canvas/register-canvas-asset";
@@ -213,6 +216,16 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(null);
     const [referencePickerNodeId, setReferencePickerNodeId] = useState<string | null>(null);
     const { stopConfirmation, setRunningNodeId, isGenerating, generationRequestsRef } = useNodeGeneration(session, { setDialogNodeId, capturePanel, setReferencePickerNodeId, setExpandedBatchNodeIds });
+    useLayoutEffect(()=>bindBoardEditor({
+        session,
+        busy:(id)=>{
+            if(nodeDraggingRef.current)return true;
+            const running=generationRequestsRef.current;
+            if(!id)return running.size>0||session.getSnapshot().nodes.some(n=>n.metadata?.status==="loading");
+            return [...running.values()].some(r=>[r.originNodeId,r.targetNodeId,r.runningNodeId].includes(id));
+        },
+        generate:(nodeId,mode,prompt)=>executeCommand(nodeGenerate,{nodeId,mode,prompt},commandOptions),
+    }),[session,commandOptions,generationRequestsRef]);
     const imageEditors = useImageNodeEdits(session, setDialogNodeId);
     useImageNodeActions(session);
     useLayoutEffect(() => registerCanvasMediaImport(session, generationRequestsRef.current), [session, generationRequestsRef]);
@@ -359,6 +372,18 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     }, []);
 
     const getCanvasCenter = view?.getCenter;
+    const studioConfig = useEffectiveConfig();
+    const studioConfigRef = useRef(studioConfig);
+    useLayoutEffect(() => { studioConfigRef.current = studioConfig; }, [studioConfig]);
+    useEffect(() => {
+        if (!studioEnabled || !getCanvasCenter) return;
+        return bindStudio({
+            session, center: getCanvasCenter, commit: commitCanvas,
+            generate: (nodeId,prompt) => executeCommand(nodeGenerate, { nodeId,mode:"video",prompt }, commandOptions),
+            stop: (nodeId) => executeCommand(nodeStop, { nodeId,confirm:false }, commandOptions),
+            focus: (nodeId) => void executeCommand(canvasFocusNode, { nodeId }, commandOptions).catch(() => undefined),
+        }, () => studioConfigRef.current);
+    }, [session, getCanvasCenter, commandOptions, commitCanvas]);
 
     useCanvasProjectMenu(session);
     useCanvasProjectExport(session);

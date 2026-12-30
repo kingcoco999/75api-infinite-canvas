@@ -21,18 +21,19 @@ export function catalog(names){
         return {name,capability:'text',scriptId:'openai-chat-text'};
     });
 }
-export async function local(url,route,data,method) {
-    const response=await fetch(url+route,{method:method || (data?'POST':'GET'),headers:{'Content-Type':'application/json'},
+export async function local(url,route,data,method,catalogSession) {
+    const response=await fetch(url+route,{method:method || (data?'POST':'GET'),headers:{'Content-Type':'application/json',...(catalogSession?{'X-Canvas-Catalog':catalogSession}:{})},
         body:data?JSON.stringify(data):undefined,redirect:'error',signal:AbortSignal.timeout(30000)});
     if (!response.ok) throw Error('CANVAS_HTTP_'+response.status+'_'+route);
     return response.json();
 }
-export async function configure(url,base,token,names,stateDir) {
+export async function configure(url,base,token,names,stateDir,groupName='开发版',catalogSession) {
     const clientId='canvas75-dev-setup';
     const channels=(await local(url,'/api/channels'))?.channels || [];
     const prev=channels.find(c=>c.id===channelId);
     const models=catalog(names);
-    if (!models.length) throw Error('NO_MODELS');
+    // Empty is an authoritative managed catalog when every model was disabled.
+    if (!models.length && (!catalogSession || names.length)) throw Error('NO_MODELS');
     const item=await local(url,'/api/storage/scripts/state');
     const value=item?.value || {version:1,state:{scripts:[],pluginScripts:[],removedBuiltinIds:[]}};
     // Refresh managed source on restart, leaving scripts edited in the UI alone.
@@ -49,15 +50,15 @@ export async function configure(url,base,token,names,stateDir) {
     }
     if (!existing || existing.source===videoSource) fs.writeFileSync(stamp,digest(videoSource));
     const prevGroup=prev?.groups.find(g=>g.id===groupId);
-    const group={id:groupId,name:prevGroup?.name || '开发版',apiKey:token,models};
+    const group={id:groupId,name:catalogSession?groupName:prevGroup?.name || groupName,apiKey:token,models};
     // Preserve user changes when the upstream catalog stays the same.
     if (prevGroup) {
         const saved=new Map(prevGroup.models.map(m=>[m.name,m]));
         group.models=models.map(m=>saved.get(m.name) || m);
     }
-    const channel={id:channelId,name:prev?.name || '75API',baseUrl:base,
+    const channel={id:channelId,name:catalogSession?'75API':prev?.name || '75API',baseUrl:base,
         groups:[group,...(prev?.groups || []).filter(g=>g.id!==groupId)]};
-    const output=await local(url,'/api/channels',{channels:[channel,...channels.filter(c=>c.id!==channelId)],clientId},'PUT');
+    const output=await local(url,'/api/channels',{channels:[channel,...channels.filter(c=>c.id!==channelId)],clientId},'PUT',catalogSession);
     const saved=output.channels.find(c=>c.id===channelId)?.groups[0];
     if (!saved?.hasApiKey || saved.apiKey || saved.models.length!==models.length) throw Error('CANVAS_CHANNEL');
     return saved.models;

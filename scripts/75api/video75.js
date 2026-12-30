@@ -12,7 +12,7 @@ async function main(params) {
         const v = unpack(await utils.http.get(path));
         const status = String(v?.status || v?.state || '').toLowerCase();
         if (!v || v.error || /^(failed|error|rejected|cancelled|canceled|expired|fail)$/.test(status)) {
-            return { status:'failed', message:'75API 视频任务失败，请检查参数和平台记录。' };
+            return { status:'failed', message:'视频任务失败，请检查参数和平台记录。' };
         }
         const link = resultUrl(v);
         const done = /^(completed|succeeded|success|done|finished|complete)$/.test(status);
@@ -21,7 +21,7 @@ async function main(params) {
             const blob = await utils.http.get(path + '/content', {responseType:'blob'});
             return { status:'completed', result:blob };
         }
-        if (!status) throw Error('未收到视频任务状态，请到 75API 核对任务。');
+        if (!status) throw Error('未收到视频任务状态，请到服务商平台核对任务。');
         return {status:'pending'};
     }
     // 后缀写明的画质优先。画布“自动”时长取 6 秒。
@@ -51,5 +51,5 @@ async function main(params) {
     const id = v?.id || v?.task_id || raw?.id || raw?.task_id;
     if (id && valid(String(id))) return {id:String(id)};
     if (v && resultUrl(v)) return {url:resultUrl(v)};
-    throw Error('75API 未返回任务编号，请先核对平台记录，避免重复提交。');
+    throw Error('未收到任务编号，请先核对平台记录，避免重复提交。');
 }

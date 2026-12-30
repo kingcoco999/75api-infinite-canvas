@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>团队管理后台 · Canvas 75</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20fill%3D%22currentColor%22%20d%3D%22M32%208L58%2054H46L32%2029L18%2054H6L32%208ZM32%2040L40%2054H24L32%2040Z%22%2F%3E%3C%2Fsvg%3E">
+  <link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/office.css">
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+  <template id="brand">
+    <svg viewBox="0 0 64 64" class="brand-mark" aria-hidden="true"><path fill="currentColor" d="M32 8L58 54H46L32 29L18 54H6L32 8ZM32 40L40 54H24L32 40Z"/></svg>
+  </template>
+  <main id="login" class="shell">
+    <div class="login-titlebar" aria-hidden="true"></div>
+    <div class="intro" aria-hidden="true">
+      <div class="brand"></div>
+      <div class="login-art">
+        <div class="sheet rear"></div>
+        <div class="sheet middle"></div>
+        <div class="sheet front"><div class="sheet-icons"></div>
+          <div class="login-art-title">Canvas 75<br><strong>团队管理中心</strong></div>
+        </div>
+      </div>
+    </div>
+    <div class="login-panel">
+    <form id="signin" method="post">
+      <div class="brand"></div>
+      <h1 id="login-heading">团队管理后台</h1>
+      <p id="login-help">正在检查本机账号…</p>
+      <div id="credentials" hidden>
+        <label>管理员账号<input autofocus name="username" autocomplete="username" required lang="en" autocapitalize="none" autocorrect="off" spellcheck="false" pattern="[A-Za-z]+" title="账号仅支持英文字母 A–Z 和 a–z" placeholder="仅限英文字母"></label>
+        <label>密码<input name="password" autocomplete="current-password" required type="password" placeholder="输入登录密码"></label>
+        <label id="repeat-label" hidden>确认密码<input name="confirm" autocomplete="new-password" type="password" placeholder="再次输入密码"></label>
+        <label class="check"><input type="checkbox" id="show-password">显示密码</label>
+        <button id="submit" class="primary" disabled>登录管理后台</button>
+      </div>
+      <p id="login-error" role="alert"></p>
+      <small>仅限管理主机登录</small>
+    </form>
+    </div>
+  </main>
+  <div id="app" class="shell" hidden>
+    <header class="topbar">
+      <div class="brand" aria-label="Canvas 75"></div>
+      <nav aria-label="主导航"></nav>
+      <div id="finder">
+        <button type="button" class="icon-btn" data-act="find" aria-label="搜索"></button>
+        <input id="search" type="search" autocomplete="off" spellcheck="false" aria-label="搜索" placeholder="输入成员名称或 ID">
+        <div class="popover" id="matches" hidden></div>
+      </div>
+      <div class="tools">
+        <button type="button" class="icon-btn" data-act="settings" aria-label="设置" title="设置"></button>
+        <button type="button" data-act="profile" class="profile" aria-label="管理员菜单" aria-expanded="false">
+          <span class="avatar"></span><span><b id="username"></b><small>管理员</small></span>
+        </button>
+        <div class="popover" id="popover" hidden></div>
+      </div>
+    </header>
+    <main id="main">
+      <div id="notice" hidden></div>
+      <div class="heading">
+        <div class="page-title"><h1 id="title"></h1><div id="subnav"></div><p id="caption"></p></div>
+        <div class="actions" id="actions"></div>
+      </div>
+      <div id="content"></div>
+    </main>
+  </div>
+  <dialog id="calendar" aria-label="选择日期范围"></dialog>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <dialog id="viewer" aria-label="只读画布"></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

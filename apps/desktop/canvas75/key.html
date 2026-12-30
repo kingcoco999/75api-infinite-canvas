@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'">
+<title>连接服务商</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f7f9fa;color:#162631;font:14px/1.7 'Microsoft YaHei',sans-serif;padding:28px 32px}
+header{display:flex;gap:11px;align-items:center;font-size:17px;font-weight:650}img{width:32px}
+h1{font-size:23px;margin:18px 0 2px}p{margin:0 0 18px;color:#5c6978}
+label{font-weight:600}input,button{font:inherit;padding:10px 16px;border:1px solid #d4dee3;border-radius:9px}
+input{margin-top:6px;width:100%;outline-color:#242428}footer{display:flex;gap:10px;justify-content:end}
+button{cursor:pointer;color:#405262;background:#fff}button[type=submit]{background:#18181b;color:#fff;border-color:#18181b}button:disabled{opacity:.65}
+output{display:block;min-height:46px;padding:6px 0;font-size:13px;color:#a33c28}
+</style></head><body>
+<header><img src="canvas.ico" alt="">Canvas 75</header>
+<h1>连接服务商</h1><p>密钥在本机加密，仅发送给当前通道的服务商。团队后台会收到模型、时间、状态、用量和费用，不含提示词与素材。</p>
+<form><label for="key">API 密钥</label><input type="password" autocomplete="off" spellcheck="false" placeholder="粘贴当前通道的 API 密钥" id="key" required autofocus>
+<output role="status"></output><footer><button type="button">稍后设置</button><button type="submit">验证并保存</button></footer></form>
+<script src="key.js"></script></body></html>

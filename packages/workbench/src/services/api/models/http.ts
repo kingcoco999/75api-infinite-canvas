@@ -9,6 +9,7 @@ import { callScriptsSaved } from "@workbench/stores/use-call-script-store";
 import type { ModelAdapter, ModelRequestOptions } from "./types";
 import { observeModels } from "./observe";
 import { subscribeModelTaskChanges } from "./task-events";
+import { observeVideoRun } from "./video-progress";
 
 async function taskRequest(url: string, init: RequestInit) {
     try {
@@ -196,6 +197,7 @@ const tasks: NonNullable<ModelAdapter["tasks"]> = {
         for (;;) {
             signal?.throwIfAborted();
             assertModelTaskTarget(snapshot, taskId, target);
+            observeVideoRun(snapshot);
             if (snapshot.text !== undefined && snapshot.text !== previousText) {
                 previousText = snapshot.text;
                 onText?.(snapshot.text, snapshot);
@@ -264,8 +266,10 @@ export function createHttpModels(): ModelAdapter {
                 options?.signal?.throwIfAborted();
                 const reportUpstream = (task: ModelTask) => task.upstream?.forEach((entry) => options?.onUpstream?.(entry));
                 if (action === "video") {
+                    observeVideoRun(submitted);
                     // 等本地服务完成提交，调用记录才能带上实际请求；提交失败时与网页模式一样直接报错。
                     while (submitted.status === "running" && !submitted.upstream) submitted = await waitForChange(submitted, options?.signal);
+                    observeVideoRun(submitted);
                     reportUpstream(submitted);
                     if (submitted.status === "failed") throw new ModelExecutionError(submitted.code!, submitted.message);
                     return { id: taskId } as T;

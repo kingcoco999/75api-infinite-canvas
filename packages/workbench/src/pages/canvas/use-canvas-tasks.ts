@@ -5,6 +5,7 @@ import { imageMetadata, audioMetadata, videoMetadata } from "@workbench/lib/canv
 import { fitNodeSize } from "@workbench/lib/canvas/canvas-node-size";
 import { uploadMediaFile } from "@workbench/services/file-storage";
 import { models } from "@workbench/services/api/models/runtime";
+import { beginVideoRetrieval } from "@workbench/services/api/models/video-progress";
 import type { ModelRequestOptions } from "@workbench/services/api/models/types";
 import type { CanvasSession } from "@workbench/lib/canvas/canvas-session";
 import { prepareImage } from "@workbench/lib/canvas/canvas-session-media";
@@ -280,6 +281,8 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
             const item: LiveTask = { binding, signal, owner: controller.signal, slot, terminal: false, restoring: true };
             const target = targetOf(binding);
             live.current.set(binding.taskId, item);
+            const endRetrieval = node.type === CanvasNodeType.Video && (resume || node.metadata?.status !== "loading")
+                ? beginVideoRetrieval(binding.taskId) : undefined;
             let failedTask: ModelTask | undefined;
             try {
                 let snapshot: ModelTask;
@@ -313,7 +316,7 @@ export function useCanvasTasks(session: CanvasSession, cancel: (signal: AbortSig
                 return await applyCompleted(item, snapshot, signal, (error) => {
                     if (lastError === undefined) lastError = error;
                 });
-            } finally { forget(item); }
+            } finally { endRetrieval?.(); forget(item); }
         }));
         for (const result of results) if (result.status === "rejected") throw result.reason;
         const restored = results.some((result) => result.status === "fulfilled" && result.value);

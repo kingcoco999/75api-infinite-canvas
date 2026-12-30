@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
+<link rel="icon" href="canvas.ico">
+<title>AI内容制作组</title>
+<style>
+* { box-sizing:border-box }
+body {
+    margin:0; min-height:100vh; display:grid; place-items:center; overflow:hidden;
+    background:radial-gradient(ellipse at 50% 40%,#29292e 0%,#19191d 28%,#101013 57%,#0b0b0d 92%);
+    color:#f7f7fb; font-family:"Microsoft YaHei UI","Segoe UI",sans-serif; user-select:none;
+}
+body::before {
+    content:""; position:absolute; inset:0; background:radial-gradient(#c2c2ca29 .85px,transparent 1.15px) center/24px 24px;
+    mask-image:radial-gradient(ellipse at center,transparent 6%,#000 48%,#0003);
+}
+main { text-align:center; position:relative; margin-top:-3vh }
+.hero { position:relative; display:grid; place-items:center }
+.network { position:absolute; width:max(100vw,1200px); height:100vh; pointer-events:none; overflow:visible }
+.link { fill:none; stroke:url(#fade); stroke-width:1.3 }
+.drift { fill:none; stroke:#f5f5fa; stroke-linecap:round; stroke-width:1.9; stroke-dasharray:3 97;
+    filter:drop-shadow(0 0 5px #eeeef0); animation:travel 4s ease-in-out infinite both }
+.slow { animation-duration:5.5s; animation-delay:-2s }
+.node { animation:pulse 3s ease-in-out infinite alternate; transform-box:fill-box; transform-origin:center }
+.logo { width:clamp(180px,26vh,238px); position:relative; overflow:visible; filter:drop-shadow(0 12px 24px #00000066) }
+.mark { animation:float 3.6s ease-in-out infinite }
+.orbit { transform-origin:120px 112px; animation:orbit 14s linear infinite }
+.glint { animation:glide 3.6s ease-in-out infinite }
+h1 { margin:clamp(10px,1.8vh,24px) 0 0; font-size:clamp(28px,4.2vh,44px); font-weight:650; letter-spacing:.025em; line-height:1.45 }
+h1 span { color:#c9c9ce; margin-left:.15em }
+p { margin:16px 0 0; color:#acacb4; font-size:14px; letter-spacing:.12em; line-height:24px }
+.track { width:212px; height:3px; border-radius:4px; margin:22px auto 0; background:#ffffff24; overflow:hidden; position:relative }
+.track::before { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,#adadb4 36%,#ffffff 52%,#babac4 65%,transparent);
+    animation:load 1.85s ease-in-out infinite; animation-delay:-.7s }
+footer { position:absolute; bottom:4.5vh; color:#929298; font:500 12px "Segoe UI",sans-serif; letter-spacing:.16em }
+@keyframes travel { from{stroke-dashoffset:4;opacity:0} 18%,75%{opacity:.8} to{stroke-dashoffset:-99;opacity:0} }
+@keyframes float { 0%,100%{transform:translateY(4px)} 50%{transform:translateY(-4px)} }
+@keyframes orbit { to{transform:rotate(360deg)} }
+@keyframes pulse { from{opacity:.55;transform:scale(.88)} to{opacity:1;transform:scale(1.08)} }
+@keyframes glide { from{transform:translateX(-75px)} 68%,100%{transform:translateX(75px)} }
+@keyframes load { from{transform:translateX(-100%)} to{transform:translateX(100%)} }
+@media(prefers-reduced-motion:reduce){ *,*::before { animation:none!important } .glint,.drift{display:none} }
+</style>
+</head>
+<body>
+<main>
+    <div class="hero" aria-hidden="true">
+        <svg class="network" viewBox="0 0 1440 900" preserveAspectRatio="none">
+            <defs>
+                <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" x2="645">
+                    <stop stop-color="#96969c" stop-opacity=".08"/><stop offset=".62" stop-color="#bdbdc4" stop-opacity=".46"/>
+                    <stop offset="1" stop-color="#d1d1d8" stop-opacity=".18"/>
+                </linearGradient>
+                <path id="link1" pathLength="100" d="M-10 225 C164 225 203 326 326 326 S461 439 636 439"/>
+                <path id="link2" pathLength="100" d="M-10 675 C165 675 163 560 291 560 S474 464 636 464"/>
+                <path id="link3" pathLength="100" d="M-10 408 C145 408 149 471 266 471 S461 451 636 451"/>
+                <g id="joint"><circle r="12" fill="#ffffff" opacity=".08"/><circle r="5" fill="#19191d" stroke="#bebec7" stroke-width="1.2"/><circle r="2" fill="#ffffff"/></g>
+            </defs>
+            <g class="link">
+                <use href="#link1"/><use href="#link2"/><use href="#link3" opacity=".52"/>
+            </g>
+            <use class="drift" href="#link1" style="animation-delay:-1.7s"/>
+            <use class="drift slow" href="#link2"/>
+            <g transform="translate(326 326)"><use class="node" href="#joint"/></g>
+            <use href="#joint" x="291" y="560"/>
+            <g transform="translate(1440 900) rotate(180)">
+                <g class="link">
+                    <use href="#link1" opacity=".75"/><use href="#link2"/><use href="#link3" opacity=".55"/>
+                </g>
+                <use class="drift slow" href="#link1" style="animation-delay:-4s"/>
+                <use class="drift" href="#link2" style="animation-delay:-1s"/>
+                <use href="#joint" x="326" y="326"/>
+                <g transform="translate(291 560)"><use class="node" href="#joint" style="animation-delay:-2s"/></g>
+            </g>
+        </svg>
+        <svg class="logo" viewBox="0 0 240 224">
+            <defs>
+                <path id="symbol" d="M32 8L58 54H46L32 29L18 54H6L32 8ZM32 40L40 54H24L32 40Z"/>
+                <clipPath id="face"><use href="#symbol"/></clipPath>
+                <linearGradient id="silver" x2=".25" y2="1">
+                    <stop stop-color="#fff"/><stop offset=".48" stop-color="#e9e9ed"/><stop offset="1" stop-color="#9b9ba3"/>
+                </linearGradient>
+                <linearGradient id="shine"><stop stop-color="white" stop-opacity="0"/><stop offset=".56" stop-color="white" stop-opacity=".95"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+            </defs>
+            <circle cx="120" cy="112" r="102" fill="#131315" stroke="#474749"/>
+            <circle cx="120" cy="112" r="91" fill="none" stroke="#333337" stroke-dasharray="1 6"/>
+            <g class="orbit">
+                <circle cx="120" cy="112" r="102" stroke="#d5d5d9" stroke-width="1.2" stroke-dasharray="53 268" fill="none"/>
+                <circle cx="208" cy="163.5" r="3.1" fill="white"/><circle cx="32" cy="60.5" r="3.1" fill="white"/>
+            </g>
+            <g class="mark">
+                <g transform="translate(40 34) scale(2.5)">
+                    <use href="#symbol" fill="url(#silver)"/>
+                    <g clip-path="url(#face)"><path class="glint" fill="url(#shine)" d="M34 0H60L30 64H4Z"/></g>
+                </g>
+            </g>
+        </svg>
+    </div>
+    <h1>AI<span>内容制作组</span></h1>
+    <p role="status">正在打开本地工作区</p>
+    <div class="track" aria-hidden="true"></div>
+</main>
+<footer>coco &nbsp;·&nbsp; v__VERSION__</footer>
+</body>
+</html>

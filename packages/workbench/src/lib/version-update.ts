@@ -3,6 +3,20 @@ import { parseChangelog } from "./release";
 import { network } from "@workbench/services/network/runtime";
 
 export type UpdateSource = { repository: string; branch: string };
+export type DownloadProgress = { bytes: number; total: number } | { backup: true };
+declare global {
+    interface Window {
+        canvas75?: {
+            ready(): Promise<boolean>;
+            studio<T = unknown>(action: string, value?: unknown): Promise<T>;
+            onChange(listener: (topic: "tasks" | "profile") => void): () => void;
+            check(): Promise<{ version: string; notes: string } | null>;
+            install(version: string, progress: (value: DownloadProgress) => void): Promise<string>;
+            cancelDownload(): void;
+            settings(): Promise<void>;
+        };
+    }
+}
 export const UPDATE_INTERVAL = 5 * 60 * 1000;
 
 export function parseUpdateSource(repository: string, branch = "main"): UpdateSource | null {
@@ -49,6 +63,12 @@ export function compareVersions(current: string, remote: string, changelog: stri
 }
 
 export async function fetchUpdate(source: UpdateSource, current: string, signal: AbortSignal) {
+    if (import.meta.env.VITE_CANVAS75_DESKTOP === "1") {
+        const latest = await window.canvas75?.check();
+        signal.throwIfAborted();
+        if (!latest) throw new Error("无法读取 GitHub 桌面更新清单，请确认已发布正式版及 release.json。");
+        return { ...compareVersions(current, latest.version, latest.notes), releases: parseChangelog(latest.notes) };
+    }
     const { raw } = updateUrls(source);
     const stamp = Date.now();
     const privateRepo = source.repository.toLowerCase() === "kingcoco999/75api-infinite-canvas" && source.branch === "main";

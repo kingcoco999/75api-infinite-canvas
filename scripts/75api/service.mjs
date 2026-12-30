@@ -1,15 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import https from 'node:https';
+import {handle75} from './gateway.mjs';
 import {randomBytes} from 'node:crypto';
 import {devData, startDevHost} from './dev-host.mjs';
 import {once} from 'node:events';
 import {configure} from './config.mjs';
-import {readStatus} from './video-response.mjs';
 
 const state=path.join(devData,'state');
-const upstream='https://www.75api.com';
 const host='127.0.0.1', port=17471, bridge=17475, base='http://'+host+':'+bridge;
 const url='http://'+host+':'+port;
 const cache=path.join(state,'models.json');
@@ -26,52 +24,7 @@ function stop(status=0) {
     child.once('exit',()=>process.exit(status));
     setTimeout(()=>{child.kill();process.exit(status)},12000).unref();
 }
-function json(res,status,obj){
-    res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});
-    res.end(JSON.stringify(obj));
-}
-const routes = [
-    ['GET',/^\/v1\/models$/],
-    ['GET',/^\/v1\/videos\/[\w.:-]+(?:\/content)?$/],
-    ['POST',/^\/v1\/(?:images\/(?:generations|edits)|videos|chat\/completions|responses)$/]
-];
-function handle(req,res){
-    if(req.headers.host!==host+':'+bridge || req.headers.origin || req.headers['sec-fetch-site']==='cross-site')
-        return json(res,403,{error:'local access only'});
-    if(req.url==='/health' && req.method==='GET') return json(res,200,health);
-    if(!token || req.headers.authorization!=='Bearer '+token) return json(res,401,{error:'local auth'});
-    if(req.url==='/close' && req.method==='POST') {json(res,200,{ok:true});return stop()}
-    if(/^\/v1\/videos\/\.{1,2}(?:\/|$)/.test(req.url)) return json(res,404,{error:'route'});
-    if(!routes.some(([m,p])=>req.method===m && p.test(req.url))) return json(res,404,{error:'route'});
-    // Keep the real credential out of Canvas, never pass cookies or follow redirects with it.
-    const headers={authorization:'Bearer '+secret, accept:req.headers.accept || '*/*','accept-encoding':'identity'};
-    for(const name of ['content-type','content-length']) if(req.headers[name]) headers[name]=req.headers[name];
-    const fail=()=>res.headersSent ? res.destroy() : json(res,502,{error:{message:'75API 网络连接失败'}});
-    const request=https.request(upstream+req.url,{method:req.method,headers,timeout:req.url==='/v1/models'?18000:600000},response=>{
-        const h={'Cache-Control':'no-store'};
-        for(const n of ['content-type','content-encoding','retry-after']) if(response.headers[n]) h[n]=response.headers[n];
-        if(response.statusCode>=300 && response.statusCode<400) {
-            response.resume();
-            const location=response.headers.location;
-            if(req.url.endsWith('/content') && /^https:\/\//i.test(location||'')){
-                // Axios strips the local Authorization header on cross-host redirects.
-                res.writeHead(303,{Location:location}); return res.end();
-            }
-            return fail();
-        }
-        if(req.method==='GET' && /^\/v1\/videos\/[\w.:-]+$/.test(req.url) &&
-            response.statusCode===200 && (!response.headers['content-encoding'] || response.headers['content-encoding']==='identity')) {
-            readStatus(response,req.url).then(body=>json(res,200,body)).catch(fail);
-            return;
-        }
-        res.writeHead(response.statusCode,h);
-        response.on('error',fail).pipe(res);
-    });
-    request.on('error',fail).on('timeout',()=>request.destroy());
-    res.on('close',()=>{if(!res.writableEnded) request.destroy()});
-    req.on('error',()=>request.destroy()).pipe(request);
-}
-const gateway=http.createServer(handle);
+const gateway=http.createServer((req,res)=>handle75(req,res,{bridge,secret,token,health,stop}));
 async function getNames(){
     let response;
     try{

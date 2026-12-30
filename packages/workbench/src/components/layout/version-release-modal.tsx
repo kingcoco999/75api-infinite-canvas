@@ -6,7 +6,11 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@infinite-canvas/plugin-sdk/ui/tooltip";
 
 import { defaultSource, useVersionCheck } from "@workbench/hooks/use-version-check";
-import { parseUpdateSource, updateUrls, type UpdateSource } from "@workbench/lib/version-update";
+import { parseUpdateSource, updateUrls, type DownloadProgress, type UpdateSource } from "@workbench/lib/version-update";
+import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { useStudio } from "@workbench/lib/canvas/studio";
+import { channelWrites } from "@workbench/stores/use-config-store";
+import { workspaceConfigWrites } from "@workbench/stores/use-workspace-config-store";
 import { APP_VERSION } from "@workbench/constant/env";
 import "./version-release-modal.css";
 
@@ -83,8 +87,39 @@ type VersionReleaseModalProps = {
 };
 
 export function VersionReleaseModal({ className, style }: VersionReleaseModalProps) {
+    const desktop = import.meta.env.VITE_CANVAS75_DESKTOP === "1";
+    const [installing, setInstalling] = useState(false);
+    const [installMessage, setInstallMessage] = useState("");
+    const [progress, setProgress] = useState<DownloadProgress | null>(null);
     const { open, setOpen, source, saveSource, latestVersion, releases, checking, checkLatestRelease,
         status, tone, error, behind, checkedAt, syncedAt } = useVersionCheck();
+    const install = async () => {
+        if (!latestVersion || installing || !window.canvas75) return;
+        if (useStudio.getState().running) {
+            setInstallMessage("批量制作中，请等待任务结束后再更新。");
+            return;
+        }
+        setInstalling(true);
+        setInstallMessage("");
+        setProgress(null);
+        try {
+            await Promise.all([useCanvasStore.getState().flush(), channelWrites.flush(), workspaceConfigWrites.flush()]);
+            const state = useCanvasStore.getState();
+            if (Object.keys(state.projectDeletions).length || Object.values(state.saveStatus).some(status => status !== "saved")) {
+                setInstallMessage("还有画布未保存，请保存后再试。");
+                return;
+            }
+            setProgress({ bytes: 0, total: 0 });
+            setInstallMessage(await window.canvas75.install(latestVersion, setProgress));
+        } catch {
+            setInstallMessage("更新已停止，请确认画布已保存后重试。");
+        } finally {
+            setInstalling(false);
+            setProgress(null);
+        }
+    };
+    const percent = progress && "bytes" in progress && progress.total
+        ? Math.min(100, Math.floor(progress.bytes * 100 / progress.total)) : undefined;
     const times = <span className="version-times">
         <span>上次同步 <time>{formatTime(syncedAt)}</time></span>
         <span>上次检查 <time>{formatTime(checkedAt)}</time></span>
@@ -96,7 +131,7 @@ export function VersionReleaseModal({ className, style }: VersionReleaseModalPro
     }, []);
 
     return (
-        <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Dialog.Root open={open} onOpenChange={value => { if (!installing) setOpen(value); }}>
             <Dialog.Trigger asChild>
                 <button ref={trigger} type="button" title="查看版本更新" style={style}
                     className={className || "shrink-0 cursor-pointer text-xs font-medium text-stone-500 transition hover:text-stone-950 dark:text-stone-400 dark:hover:text-white"}>
@@ -131,7 +166,7 @@ export function VersionReleaseModal({ className, style }: VersionReleaseModalPro
                         }
                     }}
                     className="workbench-dialog fixed left-1/2 top-1/2 z-[1000] flex max-h-[calc(100dvh_-_16px)] w-[calc(100%_-_16px)] max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[8px] bg-(--workbench-elevated-panel) px-6 py-5 text-(--workbench-elevated-text) outline-none duration-200 ease-out motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95 focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-primary">
-                    <Dialog.Close aria-label="关闭" className="absolute right-3 top-3 grid size-8 cursor-pointer place-items-center rounded text-current/50 transition hover:bg-muted hover:text-current">
+                    <Dialog.Close disabled={installing} aria-label="关闭" className="absolute right-3 top-3 grid size-8 cursor-pointer place-items-center rounded text-current/50 transition hover:bg-muted hover:text-current disabled:opacity-30">
                         <X aria-hidden className="size-5" />
                     </Dialog.Close>
                     <Dialog.Title className="mb-3 shrink-0 text-base font-semibold leading-6">{behind && !error ? `有 ${behind} 个新版本可更新` : "版本更新"}</Dialog.Title>
@@ -143,7 +178,7 @@ export function VersionReleaseModal({ className, style }: VersionReleaseModalPro
                         <div className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
                             <div className="flex items-center justify-between gap-3">
                                 <div className="text-xs text-stone-500 dark:text-stone-400">最新版本</div>
-                                <button type="button" disabled={!source || checking} onClick={() => void checkLatestRelease()}
+                                <button type="button" disabled={installing || !source || checking} onClick={() => void checkLatestRelease()}
                                     className="cursor-pointer bg-transparent p-0 text-[11px] font-normal text-stone-400 underline-offset-2 transition hover:text-stone-700 hover:underline dark:text-stone-500 dark:hover:text-stone-300">
                                     {checking ? "检查中..." : "检查更新"}
                                 </button>
@@ -151,14 +186,28 @@ export function VersionReleaseModal({ className, style }: VersionReleaseModalPro
                             <div className="mt-1 text-base font-semibold text-stone-950 dark:text-stone-100">{error ? "检查失败" : latestVersion ?? "—"}</div>
                         </div>
                     </div>
-                    <UpdateSourceSettings source={source} saveSource={saveSource} />
+                    {desktop ? <div className="mb-3 flex items-center justify-between gap-2 text-xs">
+                        <span>Windows 桌面版 · 每 5 分钟检查一次</span>
+                        <a className="underline underline-offset-2" href={`https://github.com/${source?.repository}/releases`} target="_blank" rel="noopener noreferrer">GitHub 发布页 ↗</a>
+                    </div> : <UpdateSourceSettings source={source} saveSource={saveSource} />}
+                    {desktop && installMessage && <p className="mb-3 text-xs" role="status">{installMessage}</p>}
                     {error && <p role="alert" className="mb-3 text-xs text-destructive">{error}</p>}
-                    {source && !error && behind > 0 && (
+                    {installing && <div className="mb-4 rounded-lg bg-muted p-3 text-xs">
+                        <div className="flex items-center justify-between gap-3" role="status">
+                            {!progress ? "正在保存作品…" : "backup" in progress ? "安装包已验证，正在备份画布，随后自动重启…"
+                                : progress.bytes === 0 ? "正在连接 GitHub…" : `已下载 ${(progress.bytes / 1048576).toFixed(1)} MB${percent === undefined ? "" : " · " + percent + "%"}`}
+                            {progress && "bytes" in progress && <Button size="sm" variant="outline" onClick={() => window.canvas75?.cancelDownload()}>取消下载</Button>}
+                        </div>
+                        <progress aria-label="更新进度" className="mt-2 h-1.5 w-full accent-neutral-500" value={percent} max={100} />
+                    </div>}
+                    {!installing && source && !error && behind > 0 && (
                         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3">
-                            <p className="min-w-40 flex-1 text-xs leading-5">请先保存作品，等待生成任务结束后再更新。下载不会覆盖本机文件。</p>
-                            <Button asChild size="sm">
+                            <p className="min-w-40 flex-1 text-xs leading-5">{desktop ? "下载完成后将自动备份画布、退出并安装新版，然后重新打开。请先等待生成任务结束。" : "下载不会覆盖本机文件。"}</p>
+                            {desktop ? <Button size="sm" disabled={checking || !latestVersion} onClick={() => void install()}>
+                                <Download />下载更新并重启
+                            </Button> : <Button asChild size="sm">
                                 <a href={updateUrls(source).archive} target="_blank" rel="noopener noreferrer"><Download />下载新版源码</a>
-                            </Button>
+                            </Button>}
                         </div>
                     )}
                     <div ref={restoreScroll} role="region" aria-label="版本记录" tabIndex={0} onScroll={(event) => { scrollTop.current = event.currentTarget.scrollTop; }} className="min-h-0 max-h-[48vh] overflow-y-auto pr-2">

@@ -32,6 +32,7 @@ import { connectedMediaMentions, resolveMediaMentions } from "@workbench/lib/can
 import { applyNodeConfigPatch } from "@workbench/lib/canvas/canvas-node-factory";
 import { isStandaloneImportedImage, resolveNodeImageScale } from "@workbench/lib/canvas/canvas-generation-helpers";
 import { isNodeGenerationStopped } from "@workbench/lib/canvas/confirm-node-stop";
+import { costText, estimate, studioEnabled, useStudio } from "@workbench/lib/canvas/studio";
 import { CanvasNodeReferenceBar } from "./canvas-node-reference-bar";
 
 export type CanvasNodeGenerationMode = CanvasGenerationMode;
@@ -55,10 +56,17 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const fixedRatio = mode === "image" ? getNodeDefinition(node.type)?.useBuiltinPanel?.imageAspectRatio : undefined;
     const nodeConfig = buildNodeConfig(globalConfig, node, mode);
+    const studioProfile = useStudio(s => s.profile);
     // 固定宽高比的节点只保留分辨率选择，尺寸统一按该比例换算，一次生成一张。
     const fixedScale = inferMediaScale(nodeConfig.size, nodeConfig.imageScale);
     const resolvedFixedScale = fixedScale === "auto" ? "2k" : fixedScale;
     const config = fixedRatio ? { ...nodeConfig, size: computeMediaSize(resolvedFixedScale, fixedRatio), imageScale: resolvedFixedScale, count: "1" } : nodeConfig;
+    const quote = studioEnabled && studioProfile && (mode === "video" || mode === "image")
+        ? estimate(config, studioProfile, mode) : undefined;
+    const price = quote?.eligible && !quote.disabled && (mode === "video" || quote.amount != null)
+        ? quote.amount == null ? "¥—" : costText(quote.amount) : undefined;
+    const priceHint = quote?.disabled ? "模型已停用" : !price ? undefined : quote?.amount == null
+        ? "当前模型和画质暂无参考价" : "参考价 " + price + "，以实际结算为准";
     const hasTextContent = mode === "text" && Boolean(node.metadata?.content);
     const hasUpstreamReferences = mentionReferences.some((reference) => reference.nodeId !== node.id);
     const hasImageContent = mode === "image" && !hasUpstreamReferences && (isStandaloneImportedImage(node) || node.metadata?.imageEditMode === "source" && Boolean(node.metadata?.references?.length));
@@ -136,9 +144,10 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
         </Tooltip>
     );
 
+    const canSubmit = !linking && !isRunning && (Boolean(prompt.trim()) || canUseReferences);
     const submit = () => {
+        if (!canSubmit) return;
         const text = prompt;
-        if ((!text && !canUseReferences) || isRunning || linking) return;
         // 生成绑定画布会话。面板收起只取消选中，不能中断已经提交并计费的请求。
         const scope = Object.freeze({ ...workspaceBinding, kind: "project" as const, projectId: session.projectId, signal: session.signal });
         void executeCommand(nodeGenerate, { nodeId: node.id, mode, prompt: text }, { scope }).catch((error) => {
@@ -205,8 +214,8 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
                         </>
                     ) : mode === "video" ? (
                         <>
-                            <ModelPicker config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability="video" onMissingConfig={() => openConfigDialog(true)} className="max-w-[190px]" />
-                            <CanvasVideoSettingsPopover config={config} buttonClassName="!h-10 !max-w-[220px] !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
+                            <ModelPicker config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability="video" onMissingConfig={() => openConfigDialog(true)} className="min-w-0 max-w-[190px]" />
+                            <CanvasVideoSettingsPopover config={config} buttonClassName="!h-10 w-full min-w-0 !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
                         </>
                     ) : mode === "audio" ? (
                         <>
@@ -223,10 +232,12 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
                 {mentionButton}
                 <Button
                     type="button" variant={isRunning ? "destructive" : "default"}
-                    className="h-10 min-w-16 shrink-0 rounded-full px-3"
-                    disabled={linking || (!isRunning && !prompt && !canUseReferences)}
+                    className="h-10 min-w-16 shrink-0 rounded-full px-3 disabled:opacity-70"
+                    disabled={isRunning ? linking : !canSubmit}
                     onClick={() => (isRunning ? void ctx.commands.execute(nodeStop, { nodeId: node.id, confirm: true }, { scope: ctx.scope }).catch(report) : submit())}
-                    aria-label={(isRunning ? "停止生成" : "生成")}
+                    aria-label={isRunning ? "停止生成" : "生成"}
+                    aria-description={isRunning ? undefined : priceHint}
+                    title={isRunning ? undefined : priceHint}
                 >
                     <span className="flex items-center gap-1.5">
                         {isRunning ? (
@@ -236,7 +247,10 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
                                 <span className="text-xs font-medium">停止</span>
                             </>
                         ) : (
-                            <ArrowUp className="size-4" />
+                            <>
+                                {price && <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums" aria-live="polite">{price}</span>}
+                                <ArrowUp className="size-4" />
+                            </>
                         )}
                     </span>
                 </Button>

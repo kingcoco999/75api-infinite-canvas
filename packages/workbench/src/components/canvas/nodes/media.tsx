@@ -8,8 +8,26 @@ import { getCommandErrorMessage } from "@workbench/lib/error-debug";
 import { MediaPlayer } from "@workbench/components/media-player";
 import { readNodeResource } from "@workbench/lib/canvas/node-registry";
 import { CopyErrorButton } from "./copy-error-button";
+import { VideoGenerationOverlay } from "./video-generation-overlay";
+import { useVideoRuns } from "@workbench/services/api/models/video-progress";
 
 export function MediaContent({ ctx }: CanvasNodeContentProps) {
+    if (ctx.node.type !== CanvasNodeType.Video) return <MediaBody ctx={ctx} />;
+    return <VideoContent ctx={ctx} />;
+}
+
+function VideoContent({ ctx }: CanvasNodeContentProps) {
+    const id = ctx.node.metadata?.tasks?.[0]?.taskId;
+    const retrieval = useVideoRuns(state => id ? state.retrieving.get(id) : undefined);
+    return (
+        <>
+            <VideoGenerationOverlay node={ctx.node} retrievingSince={retrieval?.since} />
+            {!retrieval && ctx.node.metadata?.status !== "loading" && <MediaBody ctx={ctx} />}
+        </>
+    );
+}
+
+function MediaBody({ ctx }: CanvasNodeContentProps) {
     const { node, theme } = ctx;
     if (node.metadata?.status === "loading") return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
@@ -27,7 +45,9 @@ export function MediaContent({ ctx }: CanvasNodeContentProps) {
                     style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
                     onClick={(event) => {
                         event.stopPropagation();
-                        void ctx.commands.execute(nodeRetry, { nodeId: node.id }, { scope: ctx.scope }).catch((error) => {
+                        const originalTaskId = node.type === CanvasNodeType.Video ? node.metadata?.tasks?.[0]?.taskId : undefined;
+                        if (originalTaskId && useVideoRuns.getState().retrieving.has(originalTaskId)) return;
+                        void ctx.commands.execute(nodeRetry, { nodeId: node.id, originalTaskId }, { scope: ctx.scope }).catch((error) => {
                             if (!ctx.scope.signal.aborted) toast.error(getCommandErrorMessage(error), workbenchMessageOptions.error);
                         });
                     }}

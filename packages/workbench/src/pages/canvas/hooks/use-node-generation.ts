@@ -779,7 +779,10 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const commitCanvas = (ops: CanvasDocumentOp[]) => commitHostTransaction(commandContext.canvas!, ops);
             const retryTarget = resolveNodeRetryTarget(projectId, node, imageId, Boolean(models.tasks));
             if (retryTarget.kind === "tasks") {
-                if (generationRequestsRef.current.has(node.id)) throw new PluginError("PLUGIN_INACTIVE");
+                if (generationRequestsRef.current.has(node.id)) {
+                    if (node.type === CanvasNodeType.Video) return;
+                    throw new PluginError("PLUGIN_INACTIVE");
+                }
                 const controller = startGenerationRequest(node.id, retryTarget.bindings[0].sourceId, node.id);
                 try {
                     clearNodeErrorDebug(projectId, node.id, imageId);
@@ -1087,11 +1090,16 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 await handlers.current.handleGenerateNode(nodeId, mode, prompt, context);
                 return context.canvas!.getSnapshot();
             } },
-            { command: nodeRetry, title: "重试节点生成", enabled: ({ nodeId, slotId }, context) => {
+            { command: nodeRetry, title: "重试节点生成", enabled: ({ nodeId, slotId, originalTaskId }, context) => {
                 const node = getNode(nodeId, context);
-                return node.type !== CanvasNodeType.Group && !generationRequestsRef.current.has(nodeId) && (slotId === undefined || Boolean(node.metadata?.images?.some((image) => image.id === slotId)));
-            }, run: async ({ nodeId, slotId }, context) => {
-                await handlers.current.handleRetryNode(getNode(nodeId, context), context, slotId);
+                const boundVideo = node.type === CanvasNodeType.Video && Boolean(originalTaskId || node.metadata?.tasks?.length);
+                return node.type !== CanvasNodeType.Group && (boundVideo || !generationRequestsRef.current.has(nodeId)) && (slotId === undefined || Boolean(node.metadata?.images?.some((image) => image.id === slotId)));
+            }, run: async ({ nodeId, slotId, originalTaskId }, context) => {
+                const node = getNode(nodeId, context);
+                // 陈旧的查询按钮不能在任务完成或节点被替换后退化成一次付费生成。
+                if (originalTaskId && (node.type !== CanvasNodeType.Video || node.metadata?.tasks?.[0]?.taskId !== originalTaskId ||
+                    generationRequestsRef.current.has(nodeId))) return context.canvas!.getSnapshot();
+                await handlers.current.handleRetryNode(node, context, slotId);
                 return context.canvas!.getSnapshot();
             } },
             { command: nodeStop, title: "停止节点生成", enabled: ({ nodeId }) => [...generationRequestsRef.current.values()].some((request) => !request.controller.signal.aborted && [request.targetNodeId, request.originNodeId, request.runningNodeId].includes(nodeId)), run: async ({ nodeId, confirm }, context) => {

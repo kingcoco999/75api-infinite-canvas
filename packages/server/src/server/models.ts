@@ -67,6 +67,8 @@ export function mountModels(app: Express, storage: FsStorage, tasks: ModelTasks)
         res.json(saved?.value ? { channels: publicChannels(saved.value) } : null);
     });
     app.put("/api/channels", async (req, res) => {
+        if (process.env.CANVAS75_CATALOG_SESSION && req.headers["x-canvas-catalog"] !== process.env.CANVAS75_CATALOG_SESSION)
+            return void res.status(403).json({ error: "模型通道由管理后台统一配置。" });
         const input = z.object({ channels: channelsSchema, clientId: z.string() }).safeParse(req.body);
         if (!input.success) throw new StorageError("STORAGE_INVALID");
         res.json(await saveChannels(storage, input.data.channels, input.data.clientId));

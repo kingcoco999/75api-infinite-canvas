@@ -19,7 +19,7 @@ import { logger } from "../utils/logger.js";
 import { createCanvasMcpServer } from "./mcp.js";
 import { canvasToolError } from "@infinite-canvas/shared/canvas/tools/errors";
 
-export function createCanvasHttpApp(config: ServerConfig, session: CanvasSession, options?: { storage: FsStorage; tasks?: ModelTasks; web?: RequestHandler; plugins?: PluginManager }) {
+export function createCanvasHttpApp(config: ServerConfig, session: CanvasSession, options?: { storage: FsStorage; tasks?: ModelTasks; web?: RequestHandler; guard?: RequestHandler; plugins?: PluginManager }) {
     const app = express();
     app.disable("x-powered-by");
     app.use((req, res, next) => {
@@ -40,6 +40,7 @@ export function createCanvasHttpApp(config: ServerConfig, session: CanvasSession
         if (protectedRoute && !sameOrigin) return void res.sendStatus(403);
         next();
     });
+    if (options?.guard) app.use(options.guard);
     if (options) mountStorage(app, options.storage);
     if (options) mountNetwork(app);
     app.use(["/api/models", "/api/channels", "/api/workspace-config"], express.json({ limit: Infinity }));
@@ -96,11 +97,12 @@ export function createCanvasHttpApp(config: ServerConfig, session: CanvasSession
 }
 
 // 推送改用 WebSocket：浏览器对同一地址最多 6 个普通连接，长连接会让多开的页面卡住，WebSocket 不占这部分名额。
-export function mountEventSockets(http: Server, session: CanvasSession, storage: FsStorage) {
+export function mountEventSockets(http: Server, session: CanvasSession, storage: FsStorage, allow?: () => boolean) {
     const sockets = new WebSocketServer({ noServer: true });
     http.on("upgrade", (req, socket, head) => {
         const url = new URL(req.url!, "http://127.0.0.1");
         if (url.pathname !== "/events" && url.pathname !== "/api/storage/events") return;
+        if (allow && !allow()) return void socket.destroy();
         // WebSocket 不受浏览器跨域限制，必须只接受本机地址和同源页面。
         if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(`http://${req.headers.host}`).hostname) || req.headers.origin !== `http://${req.headers.host}`) return void socket.destroy();
         sockets.handleUpgrade(req, socket, head, (client) => {

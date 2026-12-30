@@ -194,6 +194,8 @@ pnpm dev --open
 
 ### 构建桌面版
 
+Canvas 75 定制桌面版在「设置 → 本地存储 → 文件位置」管理下载、缓存和工作区。更改下载位置立即生效，缓存和工作区在下次启动时切换。迁移工作区会在所选位置新建 `Canvas75Data`，逐文件校验画布、素材和历史备份，原副本保留。迁移前请先完成生成并保存项目。安装路径与工作区位置各自独立。
+
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:desktop

@@ -1,9 +1,12 @@
-import { Copy, Group, Trash2, Ungroup } from "lucide-react";
+import { Copy, Group, Trash2, Ungroup, ListVideo, Download } from "lucide-react";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
 import { canvasApply, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, menus, nodeDuplicate } from "@infinite-canvas/plugin-sdk/builtin";
 import { hostActions } from "./host-actions";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { ArrangeMediaMenu } from "@workbench/components/canvas/arrange-media-menu";
+import { toast } from "sonner";
+import { downloadNumbered } from "./studio-batch";
+import { studioEnabled, useStudio } from "./studio";
 import { selectedMedia } from "./arrange-media";
 import { disconnectReferenceOps } from "./canvas-resource-references";
 import type { CanvasSession } from "./canvas-session";
@@ -41,6 +44,17 @@ export function registerCanvasNodeMenus(session: CanvasSession) {
                 }];
                 if (selectedMedia(canvas.getNodes(), new Set(nodeIds)).length >= 2) {
                     actions.push({ id: "builtin:arrange-media", type: "content", title: "规整排列", Content: ArrangeMediaMenu });
+                }
+                if (studioEnabled && selectedMedia(canvas.getNodes(), new Set(nodeIds)).length) {
+                    actions.push({ id:"builtin:studio-batch", type:"action", title:"批量生成", icon:<ListVideo />, tooltip:"预估费用并生成视频",
+                        run:() => { useStudio.getState().show("batch",nodeIds); } });
+                    actions.push({ id:"builtin:studio-save", type:"action", title:"编号下载", icon:<Download />, tooltip:"按画布顺序打包下载",
+                        run:async() => {
+                            const project=useStudio.getState().project;
+                            if(!project||project.session!==session)return;
+                            try { toast.success("已打包 "+await downloadNumbered(project,nodeIds)+" 个文件。"); }
+                            catch(error){toast.error(error instanceof Error?error.message:"无法导出，请确认素材可用。");}
+                        } });
                 }
                 return [...actions, ...items, { id: "builtin:selection:separator", type: "separator" }, {
                     id: "builtin:duplicate", type: "action", icon: <Copy />, title: "复制",

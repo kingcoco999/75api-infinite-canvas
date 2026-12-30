@@ -21,6 +21,7 @@ export function startDevHost(data, port, testing = false) {
     };
     delete env.OPENAI_API_KEY;
     delete env.CANVAS75_DEV_API_KEY;
+    if (!testing) env.CANVAS75_ACTIVATION_DIR = profile;
     return fork(path.join(cli, "src/dev.ts"), args, {
         cwd: cli,
         execArgv: ["--import", import.meta.resolve("tsx")],

@@ -11,25 +11,27 @@ const key = (value: string) => value.trim().normalize("NFC").toLowerCase();
 // 文件名可以带空格。无扩展名的标题以标点或空格结束，也可以用引号包裹。
 const mentions = /(?<![a-z0-9_%+.-])[@＠](?:"([^"\r\n]+)"|“([^”\r\n]+)”|「([^」\r\n]+)」|([^\s@＠，。！？；：、,;:!?【】「」“”"<>]+))/giu;
 
-function indexMedia(nodes: readonly ReadonlyCanvasNode[], targetId: string) {
+export function indexMedia(nodes: readonly ReadonlyCanvasNode[], targetId: string) {
     const titles = new Map<string, ReadonlyCanvasNode[]>();
     const stems = new Map<string, ReadonlyCanvasNode[]>();
     function add(index: typeof titles, name: string, node: ReadonlyCanvasNode) {
         if (!name) return;
         const entries = index.get(name);
-        if (entries) entries.push(node);
-        else index.set(name, [node]);
+        if (!entries) index.set(name, [node]);
+        else if (!entries.some(item => item.id === node.id)) entries.push(node);
     }
     for (const node of nodes) {
         if (node.id === targetId || (node.type !== CanvasNodeType.Image && node.type !== CanvasNodeType.Video)) continue;
         const name = key(node.title);
         add(titles, name, node);
         if (mediaExtension.test(name)) add(stems, name.replace(mediaExtension, ""), node);
+        const aliases = node.metadata?.studioAliases;
+        if (Array.isArray(aliases)) for (const alias of aliases) if (typeof alias === "string") add(stems, key(alias), node);
     }
     return (name: string) => titles.get(key(name)) ?? stems.get(key(name));
 }
 
-function* mediaMentions(prompt: string, find: ReturnType<typeof indexMedia>) {
+export function* mediaMentions(prompt: string, find: ReturnType<typeof indexMedia>) {
     for (const match of prompt.matchAll(mentions)) {
         const start = match.index;
         let end = start + match[0].length;

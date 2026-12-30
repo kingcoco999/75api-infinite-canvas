@@ -23,8 +23,41 @@ export async function startLocal() {
     await loadWorkspaceConfig();
     initializeNetwork(createLocalNetwork(location.origin));
     initializeChannels(createHttpChannels());
-    const { loadChannelConfig } = await import("../stores/use-config-store");
-    await loadChannelConfig();
+    const { loadChannelConfig, refreshManagedChannels } = await import("../stores/use-config-store");
+    const initial = loadChannelConfig();
+    if (window.canvas75) {
+        // Subscribe during startup and serialize reads. A change during a read
+        // schedules one more pass so an older response cannot replace a newer one.
+        let pending = false, running = false;
+        let retry: number | undefined;
+        const refresh = async () => {
+            pending = true;
+            if (running) return;
+            running = true;
+            clearTimeout(retry);
+            try {
+                await initial;
+                while (pending) {
+                    pending = false;
+                    await refreshManagedChannels();
+                }
+            } catch {
+                retry = window.setTimeout(refresh, 2500);
+            } finally {
+                running = false;
+            }
+        };
+        const unsubscribe = window.canvas75.onChange(topic => {
+            if (topic === "profile") void refresh();
+        });
+        window.addEventListener("focus", refresh);
+        window.addEventListener("pagehide", () => {
+            unsubscribe();
+            clearTimeout(retry);
+            window.removeEventListener("focus", refresh);
+        }, { once: true });
+    }
+    await initial;
     const { createHttpModels } = await import("../services/api/models/http");
     initializeModels(createHttpModels());
     const { createHttpPlugins } = await import("../services/plugins/http");

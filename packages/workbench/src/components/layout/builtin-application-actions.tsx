@@ -9,6 +9,9 @@ import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
+import { StudioButton } from "@workbench/components/canvas/studio-panel";
+import { studioEnabled } from "@workbench/lib/canvas/studio";
+import { DeviceIdentity } from "./device-identity";
 import { GitHubLink } from "./github-link";
 import { VersionReleaseModal } from "./version-release-modal";
 
@@ -37,8 +40,11 @@ export function registerBuiltinApplicationActions() {
                         ctx.scope.signal.throwIfAborted();
                         useThemeStore.getState().setTheme(next);
                     }} className={applicationActionClassName} style={style} aria-label={themeTitle} title={themeTitle} /> },
+                    ...(studioEnabled ? [{ id: "builtin:studio", type: "content" as const, title: "制作中心", content: <StudioButton style={style} /> }] : []),
                     { id: "builtin:version", type: "content", title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
-                    { id: "builtin:github", type: "content", title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
+                    (import.meta.env.DEV && import.meta.env.VITE_CANVAS75_DEV === "1") || import.meta.env.VITE_CANVAS75_DESKTOP === "1"
+                        ? { id: "builtin:identity", type: "content", title: "我的头像", content: <DeviceIdentity style={style} /> }
+                        : { id: "builtin:github", type: "content", title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
                     ...items,
                     ...(canvasScope ? [
                         { id: "builtin:shortcuts", type: "action" as const, title: "快捷键", icon: <Keyboard className="size-4" />, run: () => hostActions.canvasOpenShortcuts(undefined, ctx.signal) },

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>激活画布 · Canvas 75 开发版</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100dvh;display:grid;place-items:center;font:14px "Segoe UI","Microsoft YaHei UI",sans-serif;color:#19191c;background:radial-gradient(ellipse at top left,#ebebee,transparent 56%),radial-gradient(ellipse at bottom right,#e6e6ea,transparent 55%),#f5f5f7}
+    main{width:min(450px,92vw);padding:36px;background:white;border:1px solid #e7e7eb;border-radius:20px;box-shadow:0 16px 60px #15151912}
+    header{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700}
+    svg{color:#101012}
+    header span{color:#222225}
+    header small{margin-left:auto;color:#65656b;background:#f3f3f5;font-size:12px;padding:5px 9px;border-radius:6px;font-weight:500}
+    h1{font-size:24px;margin:32px 0 8px}
+    p{color:#65656c;line-height:1.7;font-size:13px;margin:0}
+    label{display:block;margin:23px 0 9px;font-weight:600}
+    input,button{width:100%;font:inherit;padding:12px;border-radius:9px}
+    input{border:1px solid #ceced4;outline:none}
+    input:focus{border-color:#2b2b2f;box-shadow:0 0 0 3px #2b2b2f1a}
+    button{cursor:pointer;border:none;background:#17171a;color:white;font-weight:600;margin:20px 0}
+    button:hover{background:#37373b}
+    footer{color:#787880;text-align:center;font-size:12px}
+    [role=alert]:not(:empty){color:#b14343;margin-top:12px}
+    a{color:#17171a}
+    .device{display:flex;align-items:center;justify-content:space-between;margin-top:18px;padding:12px 14px;border-radius:10px;background:#f3f3f5;font-size:13px;color:#55555c}
+    .device code{font:600 16px Consolas,monospace;color:#18181b;letter-spacing:2px;user-select:all}
+    .note{font-size:12px;margin-bottom:16px}
+  </style>
+</head>
+<body>
+<main>
+  <header><svg viewBox="0 0 64 64" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M32 8L58 54H46L32 29L18 54H6L32 8ZM32 40L40 54H24L32 40Z"/></svg><div>Canvas <span>75</span></div><small>开发版</small></header>
+  <h1>激活这台电脑</h1>
+  <p>首次使用请输入管理员发放的激活码。激活成功后，这台电脑会自动绑定到管理系统，以后打开可直接进入画布。</p>
+  <div class="device"><span>本机设备码</span><code title="与管理员核对设备时使用"><!--device--></code></div>
+  <form action="/__canvas75/redeem" method="post" autocomplete="off">
+    <label for="code">画布激活码</label>
+    <input id="code" name="code" type="password" placeholder="粘贴管理员提供的完整激活码" autofocus required autocomplete="off" spellcheck="false">
+    <p role="alert"><!--error--></p>
+    <button type="submit">激活并进入画布</button>
+  </form>
+  <p class="note">云端码支持异地激活，记录授权、设备标识、版本和验证时间。局域网激活和生成任务需连接管理主机。连接后默认向管理台共享画布文本、图片预览和视频封面，可暂停共享。</p>
+  <footer>本机管理员可前往 <a href="http://127.0.0.1:17479/" target="_blank" rel="noopener">管理后台</a> 获取激活码</footer>
+</main>
+</body>
+</html>

@@ -67,6 +67,11 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
     const chooseGroup = (id: string) => useConfigStore.setState({ configSelection: { tab: "builtin:channels", channelId: selectedChannel!.id, groupId: id } });
     const [hoveredChannelId, setHoveredChannelId] = useState<string | null>(null);
     const [hoveredGroupId, setHoveredGroupId] = useState<string | null>(null);
+    if (window.canvas75) return <div className="flex min-h-0 flex-1 flex-col gap-3 p-6">
+        <h2 className="text-base font-semibold">团队托管</h2>
+        <p className="text-sm text-muted-foreground">密钥、模型和额度由团队统一管理。如需修改，请联系管理员。</p>
+        <Button className="self-start" size="sm" variant="outline" onClick={() => window.canvas75?.settings()}>查看托管状态</Button>
+    </div>;
     return <div className={`${styles.channels} flex min-h-0 flex-1 flex-col`}>
         <div data-channel-navigation className="settings-network generation-workspace-controls shrink-0 border-b border-(--channel-line) p-3 lg:hidden">
             <div className="mb-2 flex items-center justify-between text-xs"><span>渠道</span><Button type="button" variant="ghost" size="xs" aria-label="新增渠道" className="w-6 px-0!" onClick={addChannel}><Plus aria-hidden className="size-3.5" /></Button></div>

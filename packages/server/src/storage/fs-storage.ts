@@ -36,11 +36,11 @@ const extensions: Record<string, string> = {
 };
 
 /** 小写字母、数字、下划线和连字符组成的键直接作文件名，其余用哈希，避免非法字符、路径穿越和大小写不敏感文件系统上的冲突。 */
-function safeName(key: string) {
+export function safeName(key: string) {
     return /^[a-z0-9_-]{1,100}$/.test(key) ? key : createHash("sha256").update(key).digest("hex");
 }
 
-function binaryFile(base: string, mime: string) {
+export function binaryFile(base: string, mime: string) {
     return `${base}.${extensions[mime] ?? "bin"}`;
 }
 
@@ -62,6 +62,7 @@ async function readRows(directory: string) {
 }
 
 export class FsStorage {
+    projectBackup?: (doc: CanvasDocument) => Promise<void>;
     private queue: Promise<unknown> = Promise.resolve();
     private listeners = new Set<(event: StorageChange) => void>();
     private closing = false;
@@ -208,7 +209,12 @@ export class FsStorage {
     }
 
     private async replace(collection: string, record: StorageRecord, clientId: string) {
+        if (collection === "projects" && this.projectBackup) {
+            const previous = await this.read<CanvasDocument>("projects", record.key);
+            if (previous?.value) await this.projectBackup(previous.value);
+        }
         await writeDiskJson(this.recordPath(collection, record.key), record);
+        if (collection === "projects" && this.projectBackup && record.value) await this.projectBackup(record.value as CanvasDocument);
         this.notify(collection, record.key, clientId);
         return record;
     }

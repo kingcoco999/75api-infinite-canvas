@@ -241,11 +241,7 @@ function DurationSlider({ seconds, theme, onChange }: { seconds: number; theme: 
 }
 
 function SecondsInput({ value, theme, onCommit }: { value: number; theme: CanvasTheme; onCommit: (value: number) => void }) {
-    const commit = (input: HTMLInputElement) => {
-        const next = Number(clampVideoSeconds(input.value));
-        input.value = String(next);
-        onCommit(next);
-    };
+    const [draft, setDraft] = useState<string | null>(null);
 
     return (
         <label className="flex h-9 w-[68px] shrink-0 overflow-hidden rounded-xl text-sm" style={{ background: theme.node.fill, color: theme.node.text }}>
@@ -254,9 +250,18 @@ function SecondsInput({ value, theme, onCommit }: { value: number; theme: Canvas
                 min={VIDEO_SECONDS_MIN}
                 max={VIDEO_SECONDS_MAX}
                 className="min-w-0 flex-1 bg-transparent px-2 text-center outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                defaultValue={value}
-                key={value}
-                onBlur={(event) => commit(event.currentTarget)}
+                aria-label="输入视频秒数"
+                value={draft ?? value}
+                onChange={event => {
+                    const input = event.currentTarget;
+                    setDraft(input.value);
+                    if (input.value && input.validity.valid && input.valueAsNumber !== value) onCommit(input.valueAsNumber);
+                }}
+                onBlur={event => {
+                    const next = Number(clampVideoSeconds(event.currentTarget.value));
+                    setDraft(null);
+                    if (next !== value) onCommit(next);
+                }}
                 onKeyDown={(event) => {
                     if (event.key === "Enter") event.currentTarget.blur();
                 }}

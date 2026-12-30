@@ -6,7 +6,7 @@ import type { PluginContext } from "@infinite-canvas/plugin-sdk";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { applicationActions } from "@infinite-canvas/plugin-sdk/builtin";
 import { CanvasMenuContent } from "@workbench/components/canvas/canvas-menu-content";
-import { TeamCanvas } from "@workbench/components/canvas/team-canvas";
+import { CanvasSharing } from "@workbench/components/canvas/team-canvas";
 import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
@@ -30,7 +30,7 @@ export function registerBuiltinCanvasLeadingActions() {
                     { id: "builtin:side-panel", type: "content", title: "画布面板", content: <CanvasSidePanelAction ctx={ctx} canvasScope={canvasScope} /> },
                     { id: "builtin:project-menu", type: "content", title: "画布菜单", content: <CanvasProjectMenu ctx={ctx} canvasScope={canvasScope} /> },
                     { id: "builtin:project-title", type: "content", title: "画布名称与保存状态", content: <CanvasProjectTitle ctx={ctx} canvasScope={canvasScope} /> },
-                    { id: "builtin:team-canvas", type: "content", title: "团队画布", content: <TeamCanvas projectId={canvasScope.projectId} /> },
+                    { id: "builtin:canvas-sharing", type: "content", title: "管理台共享状态", content: <CanvasSharing projectId={canvasScope.projectId} /> },
                     ...items,
                 ];
             },

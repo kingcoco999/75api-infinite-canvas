@@ -1,13 +1,11 @@
 import { z } from "zod";
+import { toast } from "sonner";
+import { APP_VERSION } from "@workbench/constant/env";
 import { network } from "@workbench/services/network/runtime";
-import { snapshotSchema, summarySchema, type TeamSnapshot } from "./team-snapshot";
+import type { TeamSnapshot } from "./team-snapshot";
 
-const hash = z.string().regex(/^[0-9a-f]{64}$/);
-const catalog = z.object({
-    admin: z.boolean(), owner: hash, name: z.string(), address: z.string().optional(),
-    members: z.array(z.object({ id: hash, name: z.string(), active: z.boolean(), key: z.string().regex(/^[a-f0-9]{32}$/) })).default([]),
-    items: z.array(z.object({ id: z.string().regex(/^[a-f0-9]{64}\.[a-f0-9]{64}$/), updated: z.number(), info: z.string() })),
-});
+export type EditorReply={result:"conflict"|"busy"|"inactive"|"expired"|"invalid"|"denied"|"failed"|"saved"|"opened"|"started";uid?:string};
+export type BoardEditor=(msg:{id:string;revision:string;action:unknown},valid:()=>boolean)=>Promise<EditorReply>;
 
 function officeIP(ip: string) {
     const parts = ip.split(".");
@@ -32,69 +30,154 @@ async function seal(secret: string, label: string, data: unknown) {
     return new Blob([iv, bytes]);
 }
 
-async function unseal(secret: string, label: string, data: ArrayBuffer) {
-    const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12), additionalData: encoder.encode(label) },
-        await cipherKey(secret), data.slice(12));
-    return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-export async function connectTeam(code: string, signal: AbortSignal) {
-    const [ip, secret, extra] = code.trim().split("/");
-    if (!officeIP(ip) || !/^[a-f0-9]{32}$/.test(secret) || extra !== undefined) throw new Error("请粘贴完整的管理员连接码或成员邀请码。");
-    if (network.kind !== "server" || !crypto.subtle) throw new Error("请在本机开发版打开团队画布。");
-    const authorization = "Bearer " + await digest("canvas-team-v1:" + secret);
+export async function connectDevice(signal: AbortSignal, identify: (owner: string, label?: string) => void) {
+    const local = await fetch("/__canvas75/connection", {
+        headers: { "x-canvas75-client": "1" }, cache: "no-store", redirect: "error", signal,
+    });
+    if (!local.ok) throw new Error("请刷新页面，重新验证设备授权。");
+    const connection = await local.json();
+    signal.throwIfAborted();
+    if (connection.offline === true) {
+        identify(z.string().regex(/^[0-9a-f]{64}$/).parse(connection.owner), typeof connection.label==="string"?connection.label:undefined);
+        throw new Error("管理台暂未连接。");
+    }
+    const { address, key, device } = z.object({
+        address: z.string().refine(officeIP),
+        key: z.string().regex(/^[0-9a-f]{32}$/),
+        device: z.string().regex(/^[0-9a-f]{32}$/),
+    }).parse(connection);
+    const owner = await digest("canvas-team-member:" + key);
+    signal.throwIfAborted();
+    identify(owner);
+    const authorization = "Bearer " + await digest("canvas-team-v1:" + key) + "~" + device + "~" + APP_VERSION;
     async function request(path: string, signal: AbortSignal, method = "GET", body?: Blob) {
-        const url = network.url("http://" + ip + ":17479/v1/team" + path, "sync");
-        const response = await fetch(url, { method, signal, body, headers: { authorization }, cache: "no-store", redirect: "error", credentials: "omit" })
-            .catch(() => { throw new Error("连接失败，请检查团队主机地址和办公网络。"); });
-        if (response.status === 401) throw new Error("连接码无效，请向管理员确认。");
-        if (response.status === 403) throw new Error("成员已停用或无权操作，请联系管理员。");
-        if (response.status === 404) throw new Error("快照已撤回，请刷新列表。");
-        if (response.status === 409) throw new Error("成员重名或正在保存，请刷新后重试。");
-        if (!response.ok) throw new Error("团队服务未响应，请确认主机已启动团队查看，且办公网络允许访问端口 17479。");
+        const url = network.url("http://" + address + ":17479/v1/team" + path, "sync");
+        const response = await fetch(url, { method, signal, body, headers: { authorization }, cache: "no-store", redirect: "error", credentials: "omit" });
+        if (!response.ok) throw new Error("无法连接管理台，请检查网络和授权状态。");
         return response;
     }
-
-    const result = catalog.safeParse(await (await request("", signal)).json());
-    if (!result.success) throw new Error("团队服务数据格式不正确，请确认版本一致。");
-    const { owner, admin, members, name, address } = result.data;
-    if (owner !== await digest("canvas-team-member:" + secret) || (admin && (ip !== "127.0.0.1" || !address || !officeIP(address)))) throw new Error("团队主机身份异常。");
-    const keyFor = (id: string) => {
-        const key = id.startsWith(owner + ".") ? secret : members.find(m => id.startsWith(m.id + "."))?.key;
-        if (!key) throw new Error("无法识别发布者。");
-        return key;
-    };
-    const items = await Promise.all(result.data.items.map(async ({ id, info, updated }) => {
-        try {
-            const data = Uint8Array.from(atob(info), c => c.charCodeAt(0));
-            const summary = summarySchema.parse(await unseal(keyFor(id), id + "/summary", data.buffer));
-            return { id, updated, summary };
-        } catch { return { id, updated, summary: null }; }
-    }));
+    const presence = new AbortController();
+    const timer = setTimeout(() => presence.abort(), 6000);
+    const stream = await request("/presence", AbortSignal.any([signal, presence.signal])).finally(() => clearTimeout(timer));
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
     const projectKey = async (projectId: string) => owner + "." + await digest(projectId);
+    // The stream identifies one connected desktop. A fresh client channel prevents
+    // a saved packet from being accepted after a reconnect.
+    const channel=crypto.randomUUID();
+    let streamId="", counter=0, hello=0, last=0, managed=false, connected=false, clock=0;
+    let editor:BoardEditor|undefined, current:string|undefined;
+    const readBox=async(label:string,box:string)=>{
+        const bytes=Uint8Array.from(atob(box),c=>c.charCodeAt(0));
+        const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:encoder.encode(owner+label)},
+            await cipherKey(key),bytes.slice(12));
+        return JSON.parse(new TextDecoder().decode(plain));
+    };
+    async function post(msg:Record<string,unknown>){
+        const packet=await seal(key,owner+"/editor-device",{...msg,channel,stream:streamId,n:++counter});
+        const response=await request("/board-editor",AbortSignal.any([signal,AbortSignal.timeout(9000)]),"POST",packet);
+        return response.json();
+    }
+    let reportCounter=0;
+    async function report(){
+        const seq=++reportCounter;
+        if(!connected||signal.aborted)return;
+        const opened=current?await projectKey(current):"";
+        if(seq!==reportCounter||!connected||signal.aborted)return;
+        try{await post({kind:"presence",hello,managed,enabled:!!editor,opened});}
+        catch{if(seq===reportCounter&&connected&&!signal.aborted)presence.abort();}
+    }
+    async function policy(change:(on:boolean)=>void){
+        connected=false;
+        if(!streamId||!window.canvas75)return;
+        const n=counter+1, started=performance.now();
+        const reply=await post({kind:"hello"});
+        const info=await readBox("/editor-policy",reply.box);
+        if(info.channel!==channel || info.n!==n || !Number.isFinite(info.now))throw Error("Invalid editor session");
+        signal.throwIfAborted();
+        clock=info.now-started;hello=n;
+        managed=info.managed===true;connected=true;
+        change(managed);
+        await report();
+    }
+    async function receive(box:string){
+        const msg=await readBox("/editor-action",box);
+        if(!connected||signal.aborted||msg.channel!==channel||!Number.isSafeInteger(msg.seq)||msg.seq<=last)return;
+        last=msg.seq;
+        const target=editor;
+        const valid=()=>!!target&&editor===target&&connected&&!signal.aborted&&performance.now()+clock<=msg.expires;
+        let reply:EditorReply={result:"denied"};
+        try{
+            if(!valid())reply={result:target?"expired":"denied"};
+            else if(target&&typeof msg.id==="string"&&msg.id.startsWith(owner+"."))reply=await target(msg,valid);
+        }catch{reply={result:"failed"};}
+        await post({kind:"ack",request:msg.request,...reply});
+    }
     return {
-        owner, admin, name, items: items.sort((a, b) => b.updated - a.updated),
-        members: members.map(({ id, name, active, key }) => ({ id, name, active, invite: address + "/" + key })),
-        projectKey,
-        async saveMember(change: { name: string } | { id: string; active: boolean }, signal: AbortSignal) {
-            await request("/members", signal, "POST", new Blob([JSON.stringify(change)], { type: "application/json" }));
+        owner, projectKey,
+        attachEditor(handler:BoardEditor){
+            editor=handler;void report();
+            return ()=>{if(editor===handler){editor=undefined;current=undefined;void report();}};
+        },
+        setCurrent(id?:string){current=id;void report();},
+        device: device.slice(0, 8),
+        async listen(onProfile: (profile?: DeviceProfile) => void,onPolicy:(on:boolean)=>void) {
+            let revoked = false;
+            function showName(name: unknown) {
+                if (!revoked && !signal.aborted && typeof name === "string" && name.trim()) {
+                    onProfile({ owner, name: name.trim() });
+                }
+            }
+            let rest = "";
+            let heartbeat = false;
+            for (;;) {
+                const expiry = heartbeat ? setTimeout(() => presence.abort(), 45000) : undefined;
+                const { done, value } = await reader.read().finally(() => clearTimeout(expiry));
+                if (done) break;
+                const records = (rest + value).split("\n");
+                rest = records.pop()!;
+                for (const record of records) {
+                    const data = JSON.parse(record);
+                    if (data.event === "connected") {
+                        heartbeat = data.heartbeat === true;
+                        if(window.canvas75&&typeof data.stream==="string"){
+                            streamId=data.stream;
+                            await policy(onPolicy);
+                        }else onPolicy(false);
+                        if (typeof data.name === "string") showName(data.name);
+                        // Older servers only include the label in the listing. Keep listening for revocation while it loads.
+                        else void request("", signal).then(r => r.json()).then(profile => showName(profile?.name)).catch(() => undefined);
+                    }
+                    if(!revoked&&data.event==="workspace-policy")await policy(onPolicy);
+                    if(!revoked&&data.event==="board-action"&&typeof data.box==="string"){
+                        void receive(data.box).catch(()=>undefined);
+                    }
+                    if (data.event === "update") toast.info("管理员提醒你检查画布版本，请点击右上角的更新状态灯。");
+                    if (data.event === "policy") void window.canvas75?.studio("sync").catch(() => undefined);
+                    if (data.event === "revoked") {
+                        void window.canvas75?.studio("verify").catch(() => undefined);
+                        revoked = true;connected=false;editor=undefined;onPolicy(false);
+                        onProfile(undefined);
+                        toast.warning("设备授权已变更，已停止共享。");
+                    }
+                }
+            }
         },
         async publish(projectId: string, snapshot: TeamSnapshot, signal: AbortSignal) {
             const id = await projectKey(projectId);
-            const summary = await seal(secret, id + "/summary", snapshot.summary);
+            // A normal share can replace an editable snapshot without changing the local document.
+            if(!snapshot.summary.personal){
+                try{localStorage.removeItem("canvas75.workspace.v2."+owner+"."+projectId);}catch{}
+            }
+            const summary = await seal(key, id + "/summary", snapshot.summary);
             const length = new DataView(new ArrayBuffer(4));
             length.setUint32(0, summary.size);
-            const graph = await seal(secret, id + "/graph", snapshot);
-            await request("/" + id, signal, "PUT", new Blob([length, summary, graph], { type: "application/octet-stream" }));
+            const graph = await seal(key, id + "/graph", snapshot);
+            await request("/" + id, AbortSignal.any([signal, AbortSignal.timeout(45000)]), "PUT", new Blob([length, summary, graph], { type: "application/octet-stream" }));
         },
-        async view(id: string, signal: AbortSignal) {
-            const bytes = await (await request("/" + id, signal)).arrayBuffer();
-            try {
-                const offset = new DataView(bytes).getUint32(0) + 4;
-                return snapshotSchema.parse(await unseal(keyFor(id), id + "/graph", bytes.slice(offset)));
-            } catch { throw new Error("快照校验失败，请让成员重新发布。"); }
+        async remove(projectId: string, signal: AbortSignal) {
+            await request("/" + await projectKey(projectId), signal, "DELETE");
         },
-        async remove(id: string, signal: AbortSignal) { await request("/" + id, signal, "DELETE"); },
     };
 }
-export type Team = Awaited<ReturnType<typeof connectTeam>>;
+export type Device = Awaited<ReturnType<typeof connectDevice>>;
+export type DeviceProfile = { owner: string; name: string };

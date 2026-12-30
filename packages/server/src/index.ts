@@ -11,8 +11,8 @@ import { createStaticWeb } from "./server/web.js";
 import type { ServerConfig } from "./config.js";
 import { logger } from "./utils/logger.js";
 
-export type WebHost = { middleware: RequestHandler; close: () => Promise<void> };
-export type LocalWeb = { directory: string } | { create: (http: Server) => Promise<WebHost> };
+export type WebHost = { middleware: RequestHandler; guard?: RequestHandler; allowEvents?: () => boolean; close: () => Promise<void> };
+export type LocalWeb = { directory: string } | { create: (http: Server, storage: FsStorage, tasks: ModelTasks) => Promise<WebHost> };
 
 export async function startLocalServer(options: { dataDirectory: string; web: LocalWeb; port: number; skipThirdPartyPlugins?: boolean; mcp?: ServerConfig["mcp"] }) {
     if ("directory" in options.web) await access(path.join(options.web.directory, "index.html"));
@@ -44,10 +44,10 @@ export async function startLocalServer(options: { dataDirectory: string; web: Lo
     try {
         tasks = new ModelTasks(storage);
         await tasks.ready;
-        const middleware = "directory" in options.web ? createStaticWeb(options.web.directory) : (web = await options.web.create(http)).middleware;
+        const middleware = "directory" in options.web ? createStaticWeb(options.web.directory) : (web = await options.web.create(http, storage, tasks)).middleware;
         const session = new CanvasSession();
-        http.on("request", createCanvasHttpApp(config, session, { storage, web: middleware, plugins, tasks }));
-        mountEventSockets(http, session, storage);
+        http.on("request", createCanvasHttpApp(config, session, { storage, web: middleware, guard: web?.guard, plugins, tasks }));
+        mountEventSockets(http, session, storage, web?.allowEvents);
         await new Promise<void>((resolve, reject) => {
             http.once("error", reject);
             http.listen(options.port, "127.0.0.1", () => { http.off("error", reject); resolve(); });

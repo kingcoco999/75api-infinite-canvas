@@ -137,6 +137,7 @@ export type ModelTask = {
     updatedAt: number;
     model: string;
     target?: ModelTaskTarget;
+    videoProgress?: { phase: "queued" | "generating" | "saving"; percent?: number };
     text?: string;
     result?: ModelAsset[] | ModelAsset | string;
     code?: ModelErrorCode;

@@ -177,6 +177,8 @@ export class CanvasSession implements PublicCanvasSession {
         return this.commit(graph, options, options.history !== false);
     }
 
+    hasPendingPreview() { return !!this.preview; }
+
     /** 仅宿主手势可持有；被其他事务替换后不能提交旧草稿。 */
     beginPreview() {
         this.assertActive();

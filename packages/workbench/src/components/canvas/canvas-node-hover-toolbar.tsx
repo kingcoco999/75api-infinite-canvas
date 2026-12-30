@@ -17,6 +17,7 @@ import { CanvasToolbarContent, floatingToolbarStyle } from "./canvas-toolbar-con
 import { ImageToolSettingsModal } from "./canvas-image-toolbar-settings-modal";
 import { IMAGE_TOOLBAR_PREFERENCES_KEY, isImageToolbarToolVisible, type ImageToolbarPreferences } from "./canvas-image-toolbar-preferences";
 import { CopyErrorButton } from "./nodes/copy-error-button";
+import { useVideoRuns } from "@workbench/services/api/models/video-progress";
 
 type CanvasNodeHoverToolbarProps = {
     node: CanvasNodeData | null;
@@ -35,6 +36,8 @@ export function CanvasNodeHoverToolbar({ node, viewport, canvasWidth, onKeep, on
     const [draftPreferences, setDraftPreferences] = useState(preferences);
     const [imageToolSettingsOpen, setImageToolSettingsOpen] = useState(false);
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
+    const boundVideoId = node?.type === CanvasNodeType.Video ? node.metadata?.tasks?.[0]?.taskId : undefined;
+    const retrieving = useVideoRuns(state => !!boundVideoId && state.retrieving.has(boundVideoId));
 
     useEffect(() => {
         setImageToolSettingsOpen(false);
@@ -55,7 +58,11 @@ export function CanvasNodeHoverToolbar({ node, viewport, canvasWidth, onKeep, on
     }
 
     const toolbarTools: PluginMenuItem[] = [
-        ...extraTools.map((tool): PluginMenuItem => ({ id: tool.id, type: "action", title: tool.label, tooltip: tool.title, icon: tool.icon, active: tool.active, danger: tool.danger, disabled: tool.disabled, hidden: isImage && !isImageToolbarToolVisible(tool, preferences.visibility), run: tool.onClick })),
+        ...extraTools.map((tool): PluginMenuItem => {
+            const busy = retrieving && tool.id === `builtin:${CanvasNodeType.Video}-retry`;
+            return { id: tool.id, type: "action", title: busy ? "取回中" : tool.label, tooltip: busy ? "正在查询原任务，请稍候" : tool.title, icon: tool.icon,
+                active: tool.active, danger: tool.danger, disabled: busy || tool.disabled, hidden: isImage && !isImageToolbarToolVisible(tool, preferences.visibility), run: tool.onClick };
+        }),
         { id: "builtin:more", type: "action", title: "更多", tooltip: "配置快捷工具", icon: <Ellipsis />, hidden: !hasImage, active: imageToolSettingsOpen, run: openImageToolSettings },
     ];
 

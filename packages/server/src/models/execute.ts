@@ -21,7 +21,10 @@ export async function executeModel(storage: FsStorage, request: LocalModelReques
     if (!model || !group.apiKey || !channel.baseUrl) throw new ModelExecutionError("MODEL_CONFIG_MISSING");
     const capability = request.action === "video-query" ? "video" : request.action;
     if (model.capability !== capability || request.action !== "video-query" && model.scriptId !== request.call.scriptId) throw new ModelExecutionError("MODEL_CONFIG_MISSING");
-    const config = { ...request.call, baseUrl: channel.baseUrl, apiKey: group.apiKey, agentSettings: model.agentSettings };
+    // A stable local task ID lets the team gateway return an existing upstream job after an interrupted response.
+    const useTask = process.env.CANVAS75_STUDIO === "1" && taskId && request.action === "video" &&
+        group.id === "local-75api-models" && channel.baseUrl === "http://127.0.0.1:17575/v1";
+    const config = { ...request.call, baseUrl: channel.baseUrl, apiKey: useTask ? group.apiKey + "~" + taskId : group.apiKey, agentSettings: model.agentSettings };
     const workspace = await storage.read<WorkspaceConfig>("privateConfig", "workspace");
     const savedScripts = await storage.read<{ state: SavedCallScripts }>("scripts", "state");
     const toBlob = async (source: string | Blob) => {

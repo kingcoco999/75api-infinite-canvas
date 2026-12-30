@@ -10,6 +10,7 @@ import { storageInspection } from "@workbench/services/storage-inspection/runtim
 import { formatStorageBytes } from "@workbench/lib/local-storage-utils";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { ChannelRemoveConfirmation } from "./channel-remove-confirmation";
+import { DesktopPaths } from "./config-desktop-paths";
 import "./config-network.css";
 import "./config-local-storage.css";
 
@@ -72,6 +73,7 @@ export function ConfigLocalStorage({ signal }: { signal: AbortSignal }) {
 
     return (
         <div className="storage-overview settings-network generation-workspace-controls space-y-4" aria-busy={loading}>
+            {import.meta.env.VITE_CANVAS75_DESKTOP === "1" && <DesktopPaths />}
             {error && <div role="alert" className="storage-usage-error flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><CircleAlert aria-hidden className="size-4 shrink-0" />{error}</div>}
             {!usage && loading ? (
                 <section role="status" aria-label="正在统计存储用量" className="rounded-xl border border-(--storage-line) p-5 sm:p-6">

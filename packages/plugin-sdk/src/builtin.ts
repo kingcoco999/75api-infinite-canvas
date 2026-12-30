@@ -140,7 +140,7 @@ export const nodeCreate = defineCommand({
 });
 export const nodeDuplicate = defineCommand({ id: "builtin:node-duplicate", scope: "project", input: nodeInput, output: canvasSnapshotSchema });
 export const nodeGenerate = defineCommand({ id: "builtin:node-generate", scope: "project", input: nodeInput.extend({ mode: z.enum(modelCapabilities), prompt: z.string() }), output: canvasSnapshotSchema });
-export const nodeRetry = defineCommand({ id: "builtin:node-retry", scope: "project", input: nodeInput.extend({ slotId: z.string().optional() }), output: canvasSnapshotSchema });
+export const nodeRetry = defineCommand({ id: "builtin:node-retry", scope: "project", input: nodeInput.extend({ slotId: z.string().optional(), originalTaskId: z.string().min(1).optional() }), output: canvasSnapshotSchema });
 export const nodeStop = defineCommand({ id: "builtin:node-stop", scope: "project", input: nodeInput.extend({ confirm: z.boolean().optional() }), output: z.void() });
 export const nodeOpenPanel = defineCommand({ id: "builtin:node-open-panel", scope: "project", input: nodeInput, output: z.void() });
 export const nodeSetTextContent = defineCommand({ id: "builtin:node-set-text-content", scope: "project", input: nodeInput.extend({ content: z.string() }), output: canvasSnapshotSchema });

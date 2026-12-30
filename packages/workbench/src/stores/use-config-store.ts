@@ -288,9 +288,21 @@ export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) 
 
 export async function loadChannelConfig() {
     const saved = await channels.load();
-    const initial = saved === null ? await channels.save(defaultConfig.channels) : saved;
+    const initial = saved ?? (window.canvas75 ? [] : await channels.save(defaultConfig.channels));
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
     void importChannelFromUrl();
+}
+
+/** A policy notification is delivered after the local server commits the new catalog.
+ * Read only that catalog: do not replay startup imports or replace the open project. */
+export async function refreshManagedChannels() {
+    const value = await channels.load();
+    if (!value) return;
+    const next = value.map(createModelChannel);
+    const previous = useConfigStore.getState().config.channels;
+    if (JSON.stringify(previous) !== JSON.stringify(next)) {
+        useConfigStore.setState(state => ({ config: withChannels(state.config, next) }));
+    }
 }
 
 /** 地址栏带 baseUrl 与 apiKey 时补齐渠道与分组，读取后立即从地址栏移除；模型由渠道设置面板自动拉取。 */
