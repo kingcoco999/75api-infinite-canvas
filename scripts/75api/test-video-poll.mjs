@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {waitFor75Video} from '../../packages/server/src/models/video-poll-75.ts';
+const controller=new AbortController();
+let clock=0,checks=0,events=[];
+const args={now:()=>clock,signal:controller.signal,sleep:async ms=>{clock+=ms},report:(...e)=>events.push(e)};
+const media={collection:'media',key:'fixture'};
+const later=await waitFor75Video({...args,query:async()=>{
+    checks++;
+    if(checks===2||checks===110)throw Object.assign(Error('temporary'),{code:'MODEL_BAD_GATEWAY'});
+    return checks>120?media:{pending:true};
+}});
+assert.equal(later,media);assert.equal(checks,121);assert.equal(events.length,2);
+const start=clock;
+assert.equal(await waitFor75Video({...args,query:async()=>({pending:true})}),null);
+assert.equal(clock-start,3600000);
+assert.equal(events.at(-1)[0],'limit');
+let fail=0;
+await assert.rejects(waitFor75Video({...args,query:async()=>{fail++;throw Object.assign(Error('stop'),{code:'MODEL_TASK_FAILED'})}}),/stop/);
+assert.equal(fail,1);
+let consecutive=0;
+await assert.rejects(waitFor75Video({...args,query:async()=>{consecutive++;throw Object.assign(Error('network'),{code:'MODEL_NETWORK'})}}),/network/);
+assert.equal(consecutive,7);
+const then=clock;
+let limited=0;
+await waitFor75Video({...args,query:async()=>{
+    if(!limited++)throw Object.assign(Error('limited'),{code:'MODEL_LIMITED'});
+    return media;
+}});
+assert.equal(clock-then,30000);
+controller.abort();
+await assert.rejects(waitFor75Video({...args,query:async()=>{throw Error('unexpected')}}),{name:'AbortError'});
+console.log('PASS: 121 polls, temporary errors, one-hour limit, terminal status, retry cap and cancellation');
