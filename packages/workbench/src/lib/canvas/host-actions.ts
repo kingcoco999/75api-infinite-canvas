@@ -30,7 +30,8 @@ export type HostActionMap = {
     canvasDuplicateNodes: [{ nodeIds: string[] }, CanvasSnapshot];
     canvasPasteNodes: [{ fragment: CanvasClipboardFragment; position: Position }, CanvasSnapshot];
     canvasExportProject: [void, void];
-    canvasExportNodes: [{ nodeIds: string[] }, void];
+    canvasExportNodes: [{ nodeIds: string[] }, boolean];
+    canvasNameVideos: [{ videos: { title: string; extension: string }[]; zipped: boolean }, string[] | null];
     canvasOpenMediaPicker: [Media, void];
     canvasOpenShortcuts: [void, void];
     canvasOpenClearConfirmation: [void, void];

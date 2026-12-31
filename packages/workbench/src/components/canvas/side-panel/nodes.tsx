@@ -110,7 +110,7 @@ export function CanvasNodesTab({ ctx, view }: ComponentProps<PluginCanvasSideTab
         setExporting(true);
         const notice = toast.loading("正在导出选中元素…", { className: "workbench-message", duration: Infinity });
         try {
-            await hostActions.canvasExportNodes({ nodeIds }, ctx.signal);
+            if (!await hostActions.canvasExportNodes({ nodeIds }, ctx.signal)) return;
             if (ctx.signal.aborted) return;
             toast.success(`已导出 ${nodeIds.length} 个元素`, workbenchMessageOptions.success);
             exitSelect();

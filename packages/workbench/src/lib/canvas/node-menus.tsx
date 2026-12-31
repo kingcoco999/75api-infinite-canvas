@@ -63,11 +63,14 @@ export function registerCanvasNodeMenus(session: CanvasSession) {
                 if (studioEnabled && media.length) {
                     actions.push({ id:"builtin:studio-batch", type:"action", title:"批量生成", icon:<ListVideo />, tooltip:"预估费用并生成视频",
                         run:() => { useStudio.getState().show("batch",nodeIds); } });
-                    actions.push({ id:"builtin:studio-save", type:"action", title:"编号下载", icon:<Download />, tooltip:"按画布顺序打包下载",
+                    actions.push({ id:"builtin:studio-save", type:"action", title:media.every(node => node.type === "video") ? "下载视频" : "编号下载", icon:<Download />, tooltip:"按画布顺序编号，可在下载前修改视频文件名",
                         run:async() => {
                             const project=useStudio.getState().project;
                             if(!project||project.session!==session)return;
-                            try { toast.success("已打包 "+await downloadNumbered(project,nodeIds)+" 个文件。"); }
+                            try {
+                                const message = await downloadNumbered(project, nodeIds);
+                                if (message) toast.success(message);
+                            }
                             catch(error){toast.error(error instanceof Error?error.message:"无法导出，请确认素材可用。");}
                         } });
                 }

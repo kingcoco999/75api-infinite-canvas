@@ -253,7 +253,7 @@ function Batch({project}:{project:StudioProject}) {
     if(!all.length)return <Empty>请框选需要处理的图片或视频，再点击上方的「批量生成」或「编号下载」。</Empty>;
     return <>
         <div className="studio-tools"><b>按画布顺序处理 · {all.length} 个节点</b>
-            <Button size="sm" variant="outline" disabled={busy} onClick={()=>void action(async()=>"已打包 "+await downloadNumbered(project,ids.filter(id=>!omit.has(id)))+" 个文件。")}><Download className="size-4"/>编号下载 ZIP</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={()=>void action(()=>downloadNumbered(project,ids.filter(id=>!omit.has(id))))}><Download className="size-4"/>编号下载</Button>
         </div>
         <div className="studio-list">{all.map(({node,price,reason})=><label key={node.id} className="studio-row">
             <input type="checkbox" checked={!omit.has(node.id)} onChange={()=>{const next=new Set(omit);if(!next.delete(node.id))next.add(node.id);setOmit(next);setConfirm(false);}}/>
@@ -305,7 +305,7 @@ function Tasks({project}:{project?:StudioProject}) {
     return <>
         {batch.length&&project?<><div className="studio-tools">
             <b>当前批次　{done} / {batch.length}</b><progress value={done} max={batch.length}/>
-            {results.length?<Button variant="outline" size="sm" disabled={busy} onClick={()=>void action(async()=>"已打包 "+await downloadNumbered(project,results)+" 个成片。")}><Download className="size-4"/>下载已完成</Button>:null}
+            {results.length?<Button variant="outline" size="sm" disabled={busy} onClick={()=>void action(()=>downloadNumbered(project,results))}><Download className="size-4"/>下载已完成</Button>:null}
             {waiting.length&&running?<Button size="sm" variant="outline" disabled={paused} onClick={()=>{project.pause();setPaused(true);}}><CirclePause className="size-4"/>{paused?"已暂停后续提交":"暂停队列"}</Button>:null}
             {waiting.length&&!running?<Button size="sm" variant="outline" onClick={()=>show("batch",waiting.map(r=>r.nodeId))}>核对并继续 {waiting.length} 项</Button>:null}
         </div>

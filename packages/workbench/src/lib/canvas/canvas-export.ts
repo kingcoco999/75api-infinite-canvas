@@ -7,6 +7,7 @@ import { createZip } from "@workbench/lib/zip";
 import { readMediaBlob } from "@workbench/services/file-storage";
 import { readImageBlob } from "@workbench/services/image-storage";
 import { exportProjectArchive } from "./work-archive";
+import { hostActions } from "./host-actions";
 import type { CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import type { readNodeResource } from "./node-registry";
 
@@ -19,6 +20,19 @@ export async function exportCanvasProjects(projects: readonly ReadonlySnapshot<C
 
 export async function exportCanvasNodes(targets: readonly { node: ReadonlyCanvasNode; resource: ReturnType<typeof readNodeResource> }[], signal: AbortSignal) {
     signal.throwIfAborted();
+    const videos = targets.flatMap(({ node, resource }, index) => resource?.kind === "video"
+        ? [{ index, title: node.title || "视频", extension: videoExtension(node.metadata?.mimeType, node.title) }] : []);
+    videos.sort((a, b) => {
+        const left = targets[a.index].node, right = targets[b.index].node;
+        return left.position.y - right.position.y || left.position.x - right.position.x || left.id.localeCompare(right.id);
+    });
+    const videoNames = new Map<number, string>();
+    if (videos.length) {
+        const names = await hostActions.canvasNameVideos({ videos, zipped: targets.length > 1 }, signal);
+        if (!names) return false;
+        signal.throwIfAborted();
+        videos.forEach(({ index }, i) => videoNames.set(index, names[i]));
+    }
     const used = new Set<string>();
     const uniqueName = (base: string, ext: string) => {
         const safe = safeFileName(base) || "元素";
@@ -28,15 +42,16 @@ export async function exportCanvasNodes(targets: readonly { node: ReadonlyCanvas
         return name;
     };
 
-    const results = await Promise.allSettled(targets.map(async ({ node, resource }) => {
+    const results = await Promise.allSettled(targets.map(async ({ node, resource }, index) => {
         signal.throwIfAborted();
-        const title = node.title || node.type;
+        const title = videoNames.get(index) ?? (node.title || node.type);
         if (!resource) return { title, ext: "json", data: JSON.stringify(serializeStorageData(node), null, 2) };
         if (resource.kind === "text") return { title, ext: "txt", data: resource.text! };
         const blob = resource.kind === "image"
             ? await readImageBlob(resource.storageKey, resource.url, { signal })
             : await readMediaBlob(resource.storageKey, resource.url, { signal });
-        return { title, ext: fileExtension(blob.type, resource.storageKey ?? ""), data: blob };
+        const ext = resource.kind === "video" ? videoExtension(blob.type || node.metadata?.mimeType, node.title) : fileExtension(blob.type, resource.storageKey ?? "");
+        return { title, ext, data: blob };
     }));
     signal.throwIfAborted();
     const files = results.map((result) => {
@@ -44,9 +59,24 @@ export async function exportCanvasNodes(targets: readonly { node: ReadonlyCanvas
         const { title, ext, data } = result.value;
         return { name: uniqueName(title, ext), data };
     });
+    if (files.length === 1 && videos.length === 1 && files[0].data instanceof Blob) {
+        saveAs(files[0].data, files[0].name);
+        return true;
+    }
     const zip = await createZip(files);
     signal.throwIfAborted();
     saveAs(zip, `画布元素-${targets.length}个.zip`);
+    return true;
+}
+
+function videoExtension(mimeType?: string, title?: string) {
+    switch (mimeType?.split(";")[0].trim().toLowerCase()) {
+        case "video/mp4": return "mp4";
+        case "video/webm": return "webm";
+        case "video/quicktime": return "mov";
+        case "video/x-m4v": return "m4v";
+        default: return title?.match(/\.(mp4|webm|mov|m4v)$/i)?.[1].toLowerCase() ?? "mp4";
+    }
 }
 
 function safeFileName(value: string) {

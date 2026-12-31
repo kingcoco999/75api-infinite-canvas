@@ -15,6 +15,8 @@ import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Dialog } from "radix-ui";
 import { CanvasDialog } from "@workbench/components/canvas/canvas-dialog";
+import { VideoDownloadDialog } from "@workbench/components/canvas/video-download-dialog";
+import { exportCanvasNodes } from "@workbench/lib/canvas/canvas-export";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { ActiveConnectionPath, ConnectionPath } from "@workbench/components/canvas/canvas-connections";
@@ -319,9 +321,13 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
             const access = capture(input, context);
             try {
                 const { node, media, signal } = access;
+                if (media.kind === "video") {
+                    await exportCanvasNodes([{ node, resource: media }], signal);
+                    return;
+                }
                 const blob = media.kind === "image" ? await readImageBlob(media.storageKey, media.url, { signal }) : await readMediaBlob(media.storageKey, media.url, { signal });
                 signal.throwIfAborted();
-                const extension = media.kind === "video" ? "mp4" : media.kind === "audio" ? audioExtension(blob.type || node.metadata?.mimeType) : imageExtension(blob.type);
+                const extension = media.kind === "audio" ? audioExtension(blob.type || node.metadata?.mimeType) : imageExtension(blob.type);
                 saveAs(blob, `canvas-${media.kind}-${node.id}${input.slotId !== undefined ? `-${input.slotId}` : ""}.${extension}`);
             } finally { access.close(); }
         } })];
@@ -1326,6 +1332,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 {nodeInfo ? <CanvasNodeInfoModal node={infoNode} projectId={session.projectId} open={Boolean(infoNode)} onClose={nodeInfo.close} /> : null}
 
                 {imageEditors}
+                <VideoDownloadDialog session={session} />
 
                 <CanvasDialog title="图片详情" open={Boolean(imagePreview)} onClose={() => imagePreview?.close()}>
                     <div className="flex max-h-[80vh] items-center justify-center">
