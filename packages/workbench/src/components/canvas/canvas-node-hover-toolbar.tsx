@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { MOTION_POPOVER_SPRING } from "@workbench/components/ui/react-bits";
 import { CanvasDialog } from "./canvas-dialog";
 import { CanvasSegments } from "./canvas-segments";
-import { Ellipsis } from "lucide-react";
+import { Clapperboard, Ellipsis, Film, Scissors } from "lucide-react";
+import { studioEnabled } from "@workbench/lib/canvas/studio";
+import type { VideoTarget } from "@workbench/lib/canvas/video-edit";
 
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { getNodeDefinition, readNodeResource } from "@workbench/lib/canvas/node-registry";
@@ -26,9 +28,10 @@ type CanvasNodeHoverToolbarProps = {
     onKeep: (nodeId: string) => void;
     onLeave: () => void;
     extraTools?: CanvasNodeToolbarItem[];
+    onEditVideo: (target: VideoTarget) => void;
 };
 
-export function CanvasNodeHoverToolbar({ node, viewport, canvasWidth, onKeep, onLeave, extraTools = [] }: CanvasNodeHoverToolbarProps) {
+export function CanvasNodeHoverToolbar({ node, viewport, canvasWidth, onKeep, onLeave, extraTools = [], onEditVideo }: CanvasNodeHoverToolbarProps) {
     const [preferences, setPreferences] = useState<ImageToolbarPreferences>(() => {
         const stored = window.localStorage.getItem(IMAGE_TOOLBAR_PREFERENCES_KEY);
         return stored ? JSON.parse(stored) : { visibility: {}, showLabels: false };
@@ -65,6 +68,18 @@ export function CanvasNodeHoverToolbar({ node, viewport, canvasWidth, onKeep, on
         }),
         { id: "builtin:more", type: "action", title: "更多", tooltip: "配置快捷工具", icon: <Ellipsis />, hidden: !hasImage, active: imageToolSettingsOpen, run: openImageToolSettings },
     ];
+
+    const video = studioEnabled && node.type === CanvasNodeType.Video && node.metadata?.status !== "loading"
+        ? readNodeResource(node, "render") : undefined;
+    if (video?.kind === "video" && (video.storageKey || video.url)) {
+        toolbarTools.unshift(
+            { id: "builtin:video-retake", type: "action", icon: <Clapperboard />, title: "局部重拍", run: () => onEditVideo({ node, mode: "retake" }) },
+            { id: "builtin:video-edit", type: "action", icon: <Scissors />, title: "视频编辑", run: () => onEditVideo({ node, mode: "edit" }) },
+        );
+        if (node.metadata?.videoRetake) toolbarTools.unshift({
+            id: "builtin:video-merge", type: "action", icon: <Film />, title: "合成原片", run: () => onEditVideo({ node, mode: "merge" }),
+        });
+    }
 
     const closeImageToolSettings = () => {
         setImageToolSettingsOpen(false);

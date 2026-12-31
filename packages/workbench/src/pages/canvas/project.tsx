@@ -1,7 +1,8 @@
 import { models } from "@workbench/services/api/models/runtime";
 import { PluginPanels } from "@workbench/components/plugins/plugin-contributions";
 import { getPluginErrorMessage, PluginError } from "@infinite-canvas/shared/plugins";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
+import type { VideoTarget } from "@workbench/lib/canvas/video-edit";
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Group, LoaderCircle, Video } from "lucide-react";
@@ -132,7 +133,10 @@ export default function CanvasPage() {
     return <InfiniteCanvasPage key={`${projectId}:${reloadVersion}`} project={opened.project} session={opened.session} />;
 }
 
+const VideoEditor = lazy(() => import("@workbench/components/canvas/video-editor"));
+
 function InfiniteCanvasPage({ project, session }: { project: CanvasProject; session: CanvasSession }) {
+    const [videoTarget, setVideoTarget] = useState<VideoTarget | null>(null);
     const commandOptions = useMemo(() => ({ session, scope: Object.freeze({ ...workspaceBinding, kind: "project" as const, projectId: session.projectId, signal: session.signal }), source: { kind: "ui" as const } }), [session]);
     const commitCanvas = useCallback((ops: CanvasDocumentOp[], nodeIds?: string[]) => {
         const pending = executeCommand(canvasApply, { ops, ...(nodeIds ? { selection: { nodeIds, connectionId: null } } : {}) }, commandOptions);
@@ -1285,6 +1289,7 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                 <CanvasHoverPreview node={hoverNodeId ? nodeById.get(hoverNodeId) ?? null : null} size={size} />
 
                 <CanvasNodeHoverToolbar
+                    onEditVideo={setVideoTarget}
                     canvasWidth={size.width}
                     node={isNodeDragging || isNodeResizing || nodeImageSettingsOpen || Boolean(referencePickerNodeId) || expandedBatchNodeIds.has(toolbarNode?.id || "") ? null : toolbarNode}
                     viewport={viewport}
@@ -1292,6 +1297,9 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                     onKeep={keepNodeToolbar}
                     onLeave={hideNodeToolbar}
                 />
+                {videoTarget && <Suspense fallback={null}>
+                    <VideoEditor target={videoTarget} onClose={() => setVideoTarget(null)} />
+                </Suspense>}
 
                 {hasMultipleSelectedNodes && !selectionBox ? (
                     <CanvasSelectionToolbar

@@ -30,6 +30,7 @@
     "localforage": "^1.10.0",
     "lucide-react": "^1.16.0",
     "marked": "18.1.0",
+    "mediabunny": "1.66.8",
     "mime": "^4.1.1",
     "modern-tar": "^0.8.0",
     "motion": "^12.38.0",
