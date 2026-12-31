@@ -115,6 +115,7 @@ function Story({project}:{project:StudioProject}){
     const [showImages,setShowImages]=useState(false);
     const folderInput=useRef<HTMLInputElement>(null);
     const currentDoc=folder?.scripts.find(d=>d.path===activeDoc);
+    const template=!!folder?.template;
     const pictures=useMemo(()=>folder?.images.filter(i=>!hidden.has(i.id))??[],[folder,hidden]);
     const loadFolder=async(files:File[])=>{
         const scanned=await scanStudioFolder(files,project.session.signal);
@@ -131,6 +132,11 @@ function Story({project}:{project:StudioProject}){
     const nodes=project.session.getSnapshot().nodes;
     const plans=useMemo(()=>{
         const scripts=folder?.scripts.filter(d=>d.selected)??[];
+        if(folder?.template){
+            const shots=scripts.flatMap(d=>parseShots(d.text,"sections").map(shot=>({...shot,documentPath:d.path})));
+            // 只按本包的显式 @ 引用连线。正文中的 S01 等镜号不代表素材。
+            return matchScenes(shots,[],[],false,pictures);
+        }
         const shots=[...parseShots(source,split),...scripts.flatMap(d=>parseShots(d.text,split).map(shot=>({...shot,documentPath:d.path})))];
         return matchScenes(shots,nodes,library?assets:[],match,pictures);
     },[source,split,folder,nodes,library,assets,match,pictures]);
@@ -161,9 +167,9 @@ function Story({project}:{project:StudioProject}){
                     <small>已选 {pictures.length} / {folder.images.length} 张图片 · {folder.scripts.filter(d=>d.selected).length} / {folder.scripts.length} 份文稿{folder.skipped?" · 已跳过 "+folder.skipped+" 个其他文件":""}</small>
                 </div>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={()=>{setFolder(undefined);setActiveDoc("");setHidden(new Set());}}>移除文件夹</Button></>:
-                    <small className="grow">自动识别子文件夹中的图片和 MD、TXT、Word 文稿，确认后再放入画布。</small>}
+                    <small className="grow">制作包只读取图片和「完整视频生成提示词剧本」。普通文件夹支持图片、MD、TXT 和 Word。</small>}
             </div>
-            {folder?.warnings.length?<details><summary>有 {folder.warnings.length} 个文件无法读取</summary>
+            {folder?.warnings.length?<details open={template}><summary>有 {folder.warnings.length} 项需要检查</summary>
                 {folder.warnings.map(message=><small key={message}>{message}</small>)}</details>:null}
             {folder?.images.length?<><div className="studio-tools">
                 <button type="button" aria-expanded={showImages} onClick={()=>setShowImages(!showImages)}><Images className="size-4"/>{showImages?"收起图片":"查看图片"} · {pictures.length}</button>
@@ -178,24 +184,26 @@ function Story({project}:{project:StudioProject}){
                         onChange={()=>setFolder({...folder,scripts:folder.scripts.map(item=>item===d?{...item,selected:!item.selected}:item)})}/>
                     <button type="button" className="truncate" title={d.path} aria-pressed={d===currentDoc} onClick={()=>setActiveDoc(d.path)}>{d.path}</button>
                 </div>)}
-                <button type="button" data-active={!currentDoc} aria-pressed={!currentDoc} onClick={()=>setActiveDoc("")}>手动输入{source.trim()?" · 已包含":""}</button>
+                {!template?<button type="button" data-active={!currentDoc} aria-pressed={!currentDoc} onClick={()=>setActiveDoc("")}>手动输入{source.trim()?" · 已包含":""}</button>:null}
             </div>:null}
         </section>
-        <div className="studio-tools"><label>分段<select value={split} onChange={e=>setSplit(e.target.value as typeof split)}>
+        <div className="studio-tools">{template?<small>{plans.length
+            ? "按主剧本分段 · "+plans.length+" 段"+(plans.every(p=>p.seconds)?" · 共 "+plans.reduce((total,p)=>total+Number(p.seconds),0)+" 秒":"")+" · 仅匹配包内 @图片"
+            : "仅导入所选图片"}</small>:<label>分段<select value={split} onChange={e=>setSplit(e.target.value as typeof split)}>
             <option value="headings">识别镜头标题</option><option value="paragraphs">按空行分段</option><option value="lines">每行一段</option>
-        </select></label>
+        </select></label>}
         <label>视频模型<select value={model} onChange={e=>setModel(e.target.value)}><option value="">跟随画布</option>{models.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label></div>
-        <textarea autoFocus key={activeDoc} className="story-input" disabled={busy} value={currentDoc?.text??source} onChange={e=>{
+        {!template||currentDoc?<textarea autoFocus key={activeDoc} className="story-input" disabled={busy} value={currentDoc?.text??source} onChange={e=>{
             const text=e.target.value;
             if(folder&&currentDoc)setFolder({...folder,scripts:folder.scripts.map(item=>item===currentDoc?{...item,text}:item)});
             else setSource(text);
         }} aria-label={currentDoc?.path||"分镜脚本"}
-            placeholder={"粘贴完整分镜，支持「第 07 段」「镜头 01」等标题。\n\n镜头 01　5 秒　9:16\n@C01_分面姑娘双手.png　挑起一束面条。\n\n镜头 02　6 秒　9:16\n@P01_产品.png　特写包装。"} />
-        <div className="studio-tools">
+            placeholder={"粘贴完整分镜，支持「第 07 段」「镜头 01」等标题。\n\n镜头 01　5 秒　9:16\n@C01_分面姑娘双手.png　挑起一束面条。\n\n镜头 02　6 秒　9:16\n@P01_产品.png　特写包装。"} />:null}
+        {!template?<div className="studio-tools">
             <label><input type="checkbox" checked={match} onChange={e=>setMatch(e.target.checked)}/>匹配正文中的名称和别名</label>
             <label><input type="checkbox" checked={library} onChange={e=>setLibrary(e.target.checked)}/>从团队库补充素材</label>
-        </div>
-        {library&&error?<p className="studio-msg">团队库暂时不可用，仍可使用画布和文件夹内的图片。{error}</p>:null}
+        </div>:null}
+        {!template&&library&&error?<p className="studio-msg">团队库暂时不可用，仍可使用画布和文件夹内的图片。{error}</p>:null}
         {plans.length?<div className="studio-list">{plans.map((plan,i)=>{
             const rate=estimate({...config,model:model||config.videoModel,videoSeconds:plan.seconds||config.videoSeconds,vquality:plan.vquality||config.vquality},profile);
             return <div className="studio-row" key={i}>
@@ -207,10 +215,10 @@ function Story({project}:{project:StudioProject}){
                 </div>
                 <span className="shrink-0">{rate.resolution} · {rate.seconds} 秒　{costText(rate.amount)}</span>
             </div>;
-        })}</div>:<p>识别后先预览分段和引用。创建节点不会发起付费请求。</p>}
+        })}</div>:template?null:<p>识别后先预览分段和引用。创建节点不会发起付费请求。</p>}
         {note}
-        <footer><small>{plans.length} 个分镜{pictures.length?" · "+pictures.length+" 张本机图片":""} · {extras.size} 份团队素材</small>
-            <Button disabled={busy||(!plans.length&&!pictures.length)||!!(plans.length&&library&&loading)} onClick={()=>void action(insert)}><Plus className="size-4"/>{!plans.length&&pictures.length?"导入图片":"创建视频节点"}</Button>
+        <footer><small>{plans.length} 个分镜{pictures.length?" · "+pictures.length+" 张本机图片":""}{template?" · "+plans.reduce((sum,p)=>sum+p.refs.length,0)+" 个引用":" · "+extras.size+" 份团队素材"}</small>
+            <Button disabled={busy||(!plans.length&&!pictures.length)||!!(!template&&plans.length&&library&&loading)} onClick={()=>void action(insert)}><Plus className="size-4"/>{!plans.length&&pictures.length?"导入图片":"创建视频节点"}</Button>
         </footer>
     </>;
 }

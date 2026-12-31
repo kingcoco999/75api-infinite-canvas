@@ -2,7 +2,11 @@ import { normalizeMediaFile } from "../media-source";
 
 export type FolderPicture = { file: File; path: string; name: string; id: string };
 export type FolderScript = { path: string; text: string; selected: boolean };
-export type StudioFolder = { name: string; images: FolderPicture[]; scripts: FolderScript[]; warnings: string[]; skipped: number };
+export type StudioFolder = { name: string; template: boolean; images: FolderPicture[]; scripts: FolderScript[]; warnings: string[]; skipped: number };
+
+const relativePath = (file: File) => file.webkitRelativePath.split("/").slice(1).join("/") || file.name;
+const ignored = (path: string) => path.split("/").some(s => s.startsWith(".") || s.startsWith("~$"));
+const masterName = /^完整视频生成提示词剧本\.(?:txt|md|markdown|docx?)$/i;
 
 function decodeText(bytes: Uint8Array) {
     if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
@@ -13,14 +17,25 @@ function decodeText(bytes: Uint8Array) {
 
 export async function scanStudioFolder(files: File[], signal: AbortSignal): Promise<StudioFolder> {
     const name = files[0]?.webkitRelativePath.split("/")[0] || "本机文件夹";
-    const folder: StudioFolder = { name, images: [], scripts: [], warnings: [], skipped: 0 };
+    // Decide which script owns the package before reading any document bodies.
+    const masters = files.filter(file => masterName.test(file.name.trim()) && !ignored(relativePath(file)));
+    const root = masters.filter(file => !relativePath(file).includes("/"));
+    const candidates = root.length ? root : masters;
+    const template = masters.length > 0 || name.endsWith("制作包") ||
+        files.some(file => /(^|\/)分段提示词\/|(^|\/)生图提示词\.txt$/i.test(relativePath(file)));
+    const folder: StudioFolder = { name, template, images: [], scripts: [], warnings: [], skipped: 0 };
+    const master = candidates.length === 1 ? candidates[0] : undefined;
+    if (template && !master) folder.warnings.push(candidates.length
+        ? "存在多份同名主剧本，请在制作包根目录只保留一份「完整视频生成提示词剧本」。"
+        : "没有找到「完整视频生成提示词剧本」，本次只导入图片。");
     const compare = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
     const names = new Map<string, number>();
     for (const file of files.sort((a,b) => compare.compare(a.webkitRelativePath,b.webkitRelativePath))) {
         signal.throwIfAborted();
-        const path = file.webkitRelativePath.split("/").slice(1).join("/") || file.name;
-        if (path.split("/").some(s => s.startsWith(".") || s.startsWith("~$"))) { folder.skipped++; continue; }
+        const path = relativePath(file);
+        if (ignored(path)) { folder.skipped++; continue; }
         if (/\.(md|markdown|txt|docx?)$/i.test(file.name)) {
+            if (template && file !== master) { folder.skipped++; continue; }
             try {
                 const bytes = new Uint8Array(await file.arrayBuffer());
                 const text = (/\.docx?$/i.test(file.name) ? (await import("./studio-word")).readWord(bytes) : decodeText(bytes))
