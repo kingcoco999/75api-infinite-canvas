@@ -239,11 +239,13 @@
 .model-heading b {font-weight:600;font-size:1rem}
 .model-family {flex:none;font-size:.82rem;color:#757a76}
 .model-cell .model-family {min-width:0;max-width:47%;overflow:hidden;text-overflow:ellipsis}
-#modal:has(#model-arrange) {width:min(880px,96vw)}
+#modal:has(#model-arrange) {width:min(970px,96vw)}
 #modal:has(#model-arrange) .body>.actions {margin-top:14px}
 .arrange-help,.arrange-foot {font-size:.92rem;line-height:1.6;color:var(--sub)}
 .arrange-tools {display:grid;grid-template-columns:1fr minmax(120px,19%) minmax(115px,18%);gap:10px;margin:16px 0}
-.arrange-grid {display:grid;grid-template-columns:52px minmax(0,1fr) minmax(122px,18%) minmax(116px,20%) 60px;gap:12px;align-items:center;padding:10px 12px}
+.arrange-grid {display:grid;grid-template-columns:52px minmax(0,1fr) minmax(122px,16%) minmax(116px,18%) 88px 60px;gap:12px;align-items:center;padding:10px 12px}
+.arrange-item [data-max-seconds]:disabled {visibility:hidden}
+.arrange-item [data-max-seconds] {width:100%;font-variant-numeric:tabular-nums}
 .arrange-head {background:var(--ground);border-radius:9px;font-size:.91rem;color:var(--sub)}
 #arrange-list {max-height:45dvh;overflow:auto;overscroll-behavior:contain}
 .arrange-item {border-bottom:1px solid var(--line)}
@@ -265,7 +267,7 @@
 .arrange-foot {margin-top:12px}
 #arrange-count {font-weight:600;margin-right:12px;color:var(--black)}
 @media(max-width:690px) {
-    .arrange-grid {grid-template-columns:36px minmax(0,1fr) 102px 110px 56px;gap:6px;padding-inline:2px}
+    .arrange-grid {grid-template-columns:36px minmax(0,1fr) 102px 100px 72px 56px;gap:6px;padding-inline:2px}
     .arrange-head,.arrange-grid {font-size:.9rem}
 }
 .model-money {font-size:.9rem;color:#606660;font-variant-numeric:tabular-nums}

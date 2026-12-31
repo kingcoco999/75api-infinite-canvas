@@ -9,7 +9,7 @@ import { createSettingsWriter } from "@workbench/utils/settings-writer";
 import { channels } from "@workbench/services/channels/runtime";
 import { defaultCallScriptId } from "@workbench/lib/model-utils";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
-import type { MediaScale } from "@workbench/lib/media-size";
+import { clampVideoSeconds, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, type MediaScale } from "@workbench/lib/media-size";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { listCallScripts } from "./use-call-script-store";
 import type { ModelChannel, ModelGroup, ChannelModel } from "@infinite-canvas/shared/channels";
@@ -157,6 +157,15 @@ export async function updateAgentModelSettings(value: string, patch: Partial<Age
             ...g, models: g.models.map(m => m.name !== model.name ? m : { ...m, agentSettings: { ...m.agentSettings, ...patch } }),
         }),
     }));
+}
+
+export function modelVideoMax(config: AiConfig, model = config.videoModel || config.model) {
+    const limit = lookupGroupModel(config, model)?.model?.maxVideoSeconds;
+    return limit !== undefined && Number.isSafeInteger(limit) && limit >= VIDEO_SECONDS_MIN ? limit : VIDEO_SECONDS_MAX;
+}
+
+export function modelVideoSeconds(config: AiConfig, model = config.videoModel || config.model, seconds = config.videoSeconds) {
+    return clampVideoSeconds(seconds, modelVideoMax(config, model));
 }
 
 export function modelCapabilityOf(config: AiConfig, value: string): ModelCapability | undefined {

@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import type { CanvasNodeData, Position } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
-import { decodeGroupModel, findGroupModel, type AiConfig } from "@workbench/stores/use-config-store";
-import { clampVideoSeconds, parseVideoResolution } from "@workbench/lib/media-size";
+import { decodeGroupModel, findGroupModel, modelVideoSeconds, type AiConfig } from "@workbench/stores/use-config-store";
+import { parseVideoResolution } from "@workbench/lib/media-size";
 import type { CanvasSession } from "./canvas-session";
 
 export const studioEnabled = import.meta.env.VITE_CANVAS75_DESKTOP === "1";
@@ -61,7 +61,7 @@ export function estimate(config:AiConfig,profile?:StudioProfile,kind:"video"|"im
     const model=chosen?.model??config.model;
     const fixed=model.match(/(?:^|-)(480|720|1080)p(?:-|$)/i);
     const resolution=kind==="video"?(fixed?.[1]||parseVideoResolution(config.vquality)||"720")+"p":"";
-    const seconds=kind==="video"?Number(clampVideoSeconds(config.videoSeconds)):0;
+    const seconds=kind==="video"?Number(modelVideoSeconds(config,config.model)):0;
     const eligible = has75ApiRates(config, chosen?.groupId);
     const rate=eligible ? profile?.rates[model+"|"+resolution]??profile?.rates[model] : undefined;
     const valid=rate && rate.price!=null && (!rate.resolution || rate.resolution===resolution)

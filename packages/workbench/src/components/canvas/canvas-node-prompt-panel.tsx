@@ -9,7 +9,7 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { CanvasDialog } from "./canvas-dialog";
 
 import { ModelPicker } from "@workbench/components/model-picker";
-import { defaultConfig, resolveModelForCapability, useConfigStore, useEffectiveConfig, type AiConfig } from "@workbench/stores/use-config-store";
+import { defaultConfig, modelVideoSeconds, resolveModelForCapability, useConfigStore, useEffectiveConfig, type AiConfig } from "@workbench/stores/use-config-store";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { computeMediaSize, inferMediaScale } from "@workbench/lib/media-size";
 import { getNodeDefinition } from "@workbench/lib/canvas/node-registry";
@@ -277,16 +277,18 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
 }
 
 function buildNodeConfig(globalConfig: AiConfig, node: ReadonlyCanvasNode, mode: CanvasNodeGenerationMode): AiConfig {
+    const model = resolveModelForCapability(globalConfig, node.metadata?.model, mode);
     return {
         ...globalConfig,
-        model: resolveModelForCapability(globalConfig, node.metadata?.model, mode),
+        model,
+        videoModel: mode === "video" ? model : globalConfig.videoModel,
         reasoningEffort: node.metadata?.reasoningEffort || globalConfig.reasoningEffort || defaultConfig.reasoningEffort,
         quality: node.metadata?.quality || globalConfig.quality || defaultConfig.quality,
         size: node.metadata?.size || (mode === "video" ? globalConfig.videoSize : globalConfig.size) || defaultConfig.size,
         imageScale: mode === "image" ? resolveNodeImageScale(node.metadata, globalConfig.imageScale) : globalConfig.imageScale,
         videoSize: node.metadata?.size || globalConfig.videoSize || defaultConfig.videoSize,
         background: node.metadata?.background ?? globalConfig.background ?? defaultConfig.background,
-        videoSeconds: node.metadata?.seconds || globalConfig.videoSeconds || defaultConfig.videoSeconds,
+        videoSeconds: modelVideoSeconds(globalConfig, model, node.metadata?.seconds || globalConfig.videoSeconds || defaultConfig.videoSeconds),
         vquality: node.metadata?.vquality || globalConfig.vquality || defaultConfig.vquality,
         videoGenerateAudio: node.metadata?.generateAudio || globalConfig.videoGenerateAudio || defaultConfig.videoGenerateAudio,
         videoWatermark: node.metadata?.watermark || globalConfig.videoWatermark || defaultConfig.videoWatermark,

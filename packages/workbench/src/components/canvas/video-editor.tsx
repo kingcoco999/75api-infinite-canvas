@@ -3,8 +3,8 @@ import { ArrowUp, FileVideo, Film, LoaderCircle, Scissors, Volume2 } from "lucid
 import { toast } from "sonner";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
-import { encodeGroupModel, findGroupModel, getModelConfigIssue, useConfigStore, useEffectiveConfig } from "@workbench/stores/use-config-store";
-import { clampVideoSeconds, parseVideoResolution } from "@workbench/lib/media-size";
+import { encodeGroupModel, findGroupModel, getModelConfigIssue, modelVideoSeconds, useConfigStore, useEffectiveConfig } from "@workbench/stores/use-config-store";
+import { parseVideoResolution } from "@workbench/lib/media-size";
 import { costText, errorText, estimate, useStudio, type StudioProject } from "@workbench/lib/canvas/studio";
 import { editContext, prepareTake, saveCut, type ReferenceMode, type VideoTarget } from "@workbench/lib/canvas/video-edit";
 import { renderCut, type Cut } from "@workbench/lib/canvas/video-edit-media";
@@ -76,7 +76,7 @@ function Editor({ project, data, target, onClose }: Props & { project: StudioPro
             name: /^75api$/i.test(c.name.trim()) ? m.name : c.name + " · " + m.name,
         }))));
     const length = round(cut.end - cut.start);
-    const seconds = clampVideoSeconds(String(Math.ceil(length)));
+    const seconds = modelVideoSeconds(config, model, String(Math.ceil(length)));
     const quote = estimate({ ...config, model, vquality: quality, videoSeconds: seconds }, profile);
     const issue = getModelConfigIssue(config, model);
     const blocked = issue || quote.disabled || !models.some(m => m.id === model);

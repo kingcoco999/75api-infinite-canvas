@@ -12,6 +12,7 @@ export type ChannelModel = {
     /** Display metadata only. Routing continues to use group ID and the full model name. */
     managedProvider?: string;
     collection?: string;
+    maxVideoSeconds?: number;
     /**
      * 新增模型时按名称和用途预选脚本；用户可以重新选择。
      */
@@ -75,6 +76,7 @@ export const channelsSchema = z.array(z.object({
         models: z.array(z.object({
             name: z.string(), capability: z.enum(modelCapabilities), scriptId: z.string().optional(),
             managedProvider: z.string().optional(), collection: z.string().optional(),
+            maxVideoSeconds: z.number().int().min(4).optional(),
             agentSettings: z.object({ contextWindow: z.number().optional(), reasoningEffort: z.enum(["auto", "low", "medium", "high", "xhigh"]).optional(), autoCompact: z.boolean().optional() }).optional(),
         })),
     })),

@@ -564,7 +564,7 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         if(c.id!==selectedChannel)chooseChannel(c.id);
         const live=c.items.filter(item=>item.channelEnabled&&item.added&&!data.disabled.includes(item.model)).length;
         const pickerHTML=select("catalog-channel",[["","全部"],...data.channels.map(x=>[x.id,x.name+(x.enabled?"":" · 暂停")])],c.id,"选择要管理的通道");
-        const organize=live?btn("organize","排序与分类","","secondary"):"";
+        const organize=live?btn("organize","排序、分类与时长","","secondary"):"";
         const activeNames=data.channels.filter(x=>x.enabled).map(x=>x.name);
         const concurrent=activeNames.length>1?`<span class="active-channels" title="${esc(activeNames.join(" / "))}">${activeNames.length} 个通道同时启用</span>`:"";
         const priced=c.priced?"价格同步于 "+when(c.priced):"价格待同步";
@@ -602,20 +602,25 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         const channels=[...new Set(rows.map(r=>r.channelName))].map(name=>[name,name]);
         const initial=data.channels.find(c=>c.id===selectedChannel)?.name||"";
         const initialType=rows.some(r=>(!initial||r.channelName===initial)&&r.type===catalogType)?catalogType:"all";
-        form("已启用模型 · 排序与分类",`
+        form("已启用模型 · 排序、分类与时长",`
             <div id="model-arrange">
-                <div class="arrange-help">只排列已启用的模型。拖动手柄或点箭头调整顺序，输入分组名即可创建，清空则移出分组。</div>
+                <div class="arrange-help">拖动手柄或点箭头排序，输入名称创建分组。视频模型默认最多 30 秒，可按通道实际支持的时长修改，例如 45 秒。</div>
                 <div class="arrange-tools">
                     <input type="search" id="arrange-query" placeholder="搜索模型或分组" aria-label="搜索模型或分组">
                     ${select("arrange-channel",[["","全部通道"],...channels],initial,"筛选通道")}
                     ${select("arrange-type",[["all","全部类型"],...types],initialType,"筛选类型")}
                 </div>
                 <datalist id="arrange-suggestions"></datalist>
-                <div class="arrange-grid arrange-head"><span>顺序</span><span>模型 / 通道</span><span>模型类型</span><span>画布分组</span><span>移动</span></div>
+                <div class="arrange-grid arrange-head"><span>顺序</span><span>模型 / 通道</span><span>模型类型</span><span>画布分组</span><span>最大秒数</span><span>移动</span></div>
                 <div id="arrange-list"></div>
-                <div class="arrange-foot"><span id="arrange-count"></span>保存后，所有已连接的团队画布同步分类和顺序。更改类型会切换调用方式。</div>
+                <div class="arrange-foot"><span id="arrange-count"></span>保存后同步分类、顺序和时长上限。更改类型会切换调用方式。</div>
             </div>`,"保存并同步",async()=>{
-                const changes=rows.map(({model,override,group})=>({model,type:override,group:group.trim()}));
+                const changes=rows.map(({model,override,autoType,group,maxVideoSeconds})=>{
+                    const limit=Number(maxVideoSeconds??30);
+                    const video=(override||autoType)==="video";
+                    if(video&&(!Number.isSafeInteger(limit)||limit<4))throw Error(model+" 的最大秒数须为不小于 4 的整数。");
+                    return {model,type:override,group:group.trim(),maxVideoSeconds:video?limit:items.get(model).maxVideoSeconds??30};
+                });
                 if(changes.some(r=>r.group==="全部"))throw Error("“全部”是画布的默认选项，请换一个分组名。");
                 await change({action:"modelLayout",version,rows:changes},"已保存，正在同步到在线画布");
             });
@@ -639,6 +644,7 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
                     <div class="arrange-name"><b title="${name}">${name}</b><small>${esc(r.channelName)}</small></div>
                     ${select("arrange-kind-"+idx,options,r.override,esc(r.model)+" 的模型类型")}
                     <input type="text" autocomplete="off" aria-label="${name} 的画布分组" list="arrange-suggestions" value="${esc(r.group)}" placeholder="未分组">
+                    <input type="number" min="4" step="1" required data-max-seconds aria-label="${name} 的最大秒数" value="${esc(String(r.maxVideoSeconds??30))}" ${(r.override||r.autoType)==="video"?"":"disabled"}>
                     <div class="arrange-move">${[["up","上移"],["down","下移"]].map(([dir,label],i)=>
                         `<button type="button" data-move="${dir}" aria-label="${label} ${name}" title="${label}" ${pos===(i?slots.length-1:0)?"disabled":""}><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${i?"M3 6l5 5 5-5":"M3 10l5-5 5 5"}"/></svg></button>`).join("")}</div>
                 </div>`;
@@ -662,13 +668,16 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         $("arrange-query").oninput=draw;
         $("arrange-channel").onchange=$("arrange-type").onchange=draw;
         list.onfocusin=e=>{
-            if(e.target.tagName!=="INPUT")return;
+            if(e.target.type!=="text")return;
             const names=new Set(rows.map(r=>r.group.trim()).filter(Boolean));
             $("arrange-suggestions").innerHTML=[...names].map(name=>`<option value="${esc(name)}"></option>`).join("");
         };
         list.oninput=e=>{
             const row=rows[slots[Number(e.target.closest("[data-pos]").dataset.pos)]];
-            if(e.target.tagName==="SELECT")row.override=e.target.value;
+            if(e.target.tagName==="SELECT"){
+                row.override=e.target.value;
+                e.target.closest("[data-pos]").querySelector("[data-max-seconds]").disabled=(row.override||row.autoType)!=="video";
+            }else if(e.target.hasAttribute("data-max-seconds"))row.maxVideoSeconds=e.target.value;
             else row.group=e.target.value;
         };
         list.onclick=e=>{

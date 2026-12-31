@@ -3,7 +3,8 @@ import { ArchiveRestore, CirclePause, Clapperboard, Download, Film, FolderOpen, 
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { toast } from "sonner";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
-import { encodeGroupModel, useEffectiveConfig } from "@workbench/stores/use-config-store";
+import { encodeGroupModel, modelOptionName, modelVideoMax, useEffectiveConfig } from "@workbench/stores/use-config-store";
+import { clampVideoSeconds } from "@workbench/lib/media-size";
 import { costText, errorText, estimate, orderedMedia, refreshProfile, studio, useStudio, type LocalTask, type StudioProject, type StudioTab, type TeamAsset } from "@workbench/lib/canvas/studio";
 import { parseShots } from "@workbench/lib/canvas/studio-script";
 import { scanStudioFolder, type FolderPicture, type StudioFolder } from "@workbench/lib/canvas/studio-folder";
@@ -125,12 +126,13 @@ function Story({project}:{project:StudioProject}){
         setShowImages(!scanned.scripts.length);
     };
     const [split,setSplit]=useState<"headings"|"paragraphs"|"lines">("headings");
-    const [model,setModel]=useState(config.videoModel);
+    const [selection,setModel]=useState<string>();
+    const [quality,setQuality]=useState("720");
     const [match,setMatch]=useState(true);
     const [library,setLibrary]=useState(true);
     const profile=useStudio(s=>s.profile);
     const nodes=project.session.getSnapshot().nodes;
-    const plans=useMemo(()=>{
+    const rawPlans=useMemo(()=>{
         const scripts=folder?.scripts.filter(d=>d.selected)??[];
         if(folder?.template){
             const shots=scripts.flatMap(d=>parseShots(d.text,"sections").map(shot=>({...shot,documentPath:d.path})));
@@ -141,6 +143,16 @@ function Story({project}:{project:StudioProject}){
         return matchScenes(shots,nodes,library?assets:[],match,pictures);
     },[source,split,folder,nodes,library,assets,match,pictures]);
     const models=config.channels.flatMap(channel=>channel.groups.flatMap(g=>g.models.filter(m=>m.capability==="video").map(m=>({id:encodeGroupModel(g.id,m.name),name:m.name}))));
+    const model=selection==="" || models.some(item=>item.id===selection) ? selection! : models[0]?.id??"";
+    const current=model||config.videoModel;
+    const maxSeconds=modelVideoMax(config,current);
+    const fixed=modelOptionName(current).match(/(?:^|-)(480|720|1080)p(?:-|$)/i)?.[1];
+    const plans=rawPlans.map(plan=>({
+        ...plan,
+        seconds:clampVideoSeconds(plan.seconds||config.videoSeconds,maxSeconds),
+        vquality:fixed||quality||plan.vquality||"720",
+        issues:Number(plan.seconds)>maxSeconds?[...plan.issues,`原时长 ${plan.seconds} 秒，已按模型上限设为 ${maxSeconds} 秒`]:plan.issues,
+    }));
     const insert=async()=>{
         const ids=await insertScenes(project,plans,model,[],pictures,config.videoSize);
         if(!plans.length){
@@ -192,7 +204,10 @@ function Story({project}:{project:StudioProject}){
             : "仅导入所选图片"}</small>:<label>分段<select value={split} onChange={e=>setSplit(e.target.value as typeof split)}>
             <option value="headings">识别镜头标题</option><option value="paragraphs">按空行分段</option><option value="lines">每行一段</option>
         </select></label>}
-        <label>视频模型<select value={model} onChange={e=>setModel(e.target.value)}><option value="">跟随画布</option>{models.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label></div>
+        <label>视频模型<select disabled={busy} value={model} onChange={e=>setModel(e.target.value)}>{models.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}<option value="">跟随画布</option></select></label>
+        <label>清晰度<select disabled={busy||!!fixed} value={fixed||quality} onChange={e=>setQuality(e.target.value)}>
+            <option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="">按剧本</option>
+        </select></label><small>{fixed?"模型固定清晰度 · ":""}每个镜头最多 {maxSeconds} 秒</small></div>
         {!template||currentDoc?<textarea autoFocus key={activeDoc} className="story-input" disabled={busy} value={currentDoc?.text??source} onChange={e=>{
             const text=e.target.value;
             if(folder&&currentDoc)setFolder({...folder,scripts:folder.scripts.map(item=>item===currentDoc?{...item,text}:item)});
@@ -211,7 +226,7 @@ function Story({project}:{project:StudioProject}){
                 <div className="grow min-w-0"><b className="truncate block" title={plan.title}>{plan.title}</b>
                     {plan.documentPath?<small className="truncate" title={plan.documentPath}>{plan.documentPath}</small>:null}
                     <small>{plan.refs.length?plan.refs.map(m=>m.name).join("、"):"无素材引用"}</small>
-                    {plan.issues.length?<small className="text-amber-600 dark:text-amber-300">{plan.issues.join("、")}，将保留原文</small>:null}
+                    {plan.issues.length?<small className="text-amber-600 dark:text-amber-300">{plan.issues.join("、")}，保留提示词原文</small>:null}
                 </div>
                 <span className="shrink-0">{rate.resolution} · {rate.seconds} 秒　{costText(rate.amount)}</span>
             </div>;

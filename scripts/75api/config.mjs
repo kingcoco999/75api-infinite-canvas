@@ -19,7 +19,10 @@ export function catalog(names,layout){
             if (!item || item.model!==name || typeof name!=="string" || !name || /[\r\n]|^sk-/i.test(name) ||
                 !Object.hasOwn(scripts,item.capability) || typeof item.provider!=="string" || typeof item.collection!=="string")
                 throw Error("INVALID_CATALOG");
-            return {name,capability:item.capability,scriptId:scripts[item.capability],managedProvider:item.provider,collection:item.collection};
+            const maxVideoSeconds = item.maxVideoSeconds ?? 30;
+            if (item.capability==="video" && (!Number.isSafeInteger(maxVideoSeconds) || maxVideoSeconds<4)) throw Error("INVALID_CATALOG");
+            return {name,capability:item.capability,scriptId:scripts[item.capability],managedProvider:item.provider,collection:item.collection,
+                ...(item.capability==="video"?{maxVideoSeconds}:{})};
         });
     }
     const priority=['happywan','seedance-2.5-flash-720p','wan-3.0-快速-1080p','minimax_h3','magi2','seedance-2.0-720p','gpt-image-2','nano-banana-pro-2k','deepseek-v4.1-flash','gemini-3.8-flash'];

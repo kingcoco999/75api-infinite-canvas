@@ -10,8 +10,8 @@ import { ModelPicker } from "@workbench/components/model-picker";
 import { VideoSettingsPanel, videoResolutionLabel, videoSecondsLabel, videoSizeLabel } from "@workbench/components/video-settings-panel";
 import { audioFormatLabel, audioSpeedLabel, audioVoiceLabel } from "@workbench/lib/audio-generation";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
-import { selectableModelsByCapability, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
-import { clampVideoSeconds, computeMediaSize, computeVideoSize, inferMediaRatio, inferMediaScale, normalizeMediaScale } from "@workbench/lib/media-size";
+import { modelVideoSeconds, selectableModelsByCapability, useConfigStore, type AiConfig } from "@workbench/stores/use-config-store";
+import { computeMediaSize, computeVideoSize, inferMediaRatio, inferMediaScale, normalizeMediaScale } from "@workbench/lib/media-size";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import type { CreateAgentItem } from "@workbench/services/create/agent-logs";
 import type { CreateLog } from "@workbench/services/create/logs";
@@ -66,7 +66,7 @@ function draftValues(kind: GenerationKind | null, input: unknown, config: AiConf
         const resolution = typeof raw.resolution === "string" ? raw.resolution : undefined;
         if (resolution) values.vquality = resolution;
         if (typeof raw.ratio === "string" && raw.ratio) values.videoSize = computeVideoSize(resolution ?? "720", raw.ratio);
-        if (typeof raw.seconds === "number" && Number.isFinite(raw.seconds)) values.videoSeconds = clampVideoSeconds(String(raw.seconds));
+        if (typeof raw.seconds === "number" && Number.isFinite(raw.seconds)) values.videoSeconds = modelVideoSeconds(config, values.videoModel || config.videoModel, String(raw.seconds));
         if (typeof raw.generateAudio === "boolean") values.videoGenerateAudio = String(raw.generateAudio);
         if (typeof raw.watermark === "boolean") values.videoWatermark = String(raw.watermark);
         if (raw.mode === "frames" || raw.mode === "reference") values.videoMode = raw.mode;
@@ -106,6 +106,7 @@ export function CreateAgentGenerationCard({ item, config, log, actions, onConfir
     if (!kind) return null;
     const meta = kindMeta[kind];
     const panelConfig = { ...config, ...values };
+    if (kind === "video" && panelConfig.videoSeconds !== "-1") panelConfig.videoSeconds = modelVideoSeconds(panelConfig);
     const prompt = readPrompt(item.input);
     // 有生成记录时以记录状态为准，避免旧会话快照把已生成的卡片显示成「失败」或一直「生成中」。
     const displayStatus = log ? (log.status === "success" ? "done" : log.status === "failed" || log.status === "interrupted" ? "failed" : "generating") : item.status;

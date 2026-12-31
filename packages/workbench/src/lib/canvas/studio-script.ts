@@ -1,4 +1,9 @@
-import { clampVideoSeconds } from "../media-size";
+import { VIDEO_SECONDS_MIN } from "../media-size";
+
+// 先保留脚本的完整整秒数，选择模型后再按该模型的时长上限预览。
+function wholeSeconds(value: number) {
+    return Number.isFinite(value) ? String(Math.max(VIDEO_SECONDS_MIN, Math.floor(value))) : undefined;
+}
 
 export type Shot = { title:string; prompt:string; seconds?:string; size?:string; vquality?:string };
 const heading = /^[ \t]*(?:#{1,6}[ \t]+)?[【\[]?[ \t]*(?:(?:第[ \t]*[0-9〇零一二三四五六七八九十百千两]+[ \t]*(?:段|镜头?|场|幕))|(?:分镜|镜头|段落|shot|scene|场景)[ \t]*[：:#-]?[ \t]*[0-9〇零一二三四五六七八九十百千两]+)[ \t]*[】\]]?(?=[ \t：:、.，,|｜\-—]|$|[^\d])/gim;
@@ -11,7 +16,7 @@ function shotSeconds(text: string) {
     const requested = /生成(?:视频)?(?:时长)?[ \t:为约]*(\d+(?:\.\d+)?)\s*(?:秒|s\b)/i.exec(header)
         ?? /(?:时长|片长|长度|持续)[ \t:为约]*(\d+(?:\.\d+)?)\s*(?:秒|s\b)/i.exec(header)
         ?? /(?:^|[（(【[\s|｜·,])(\d+(?:\.\d+)?)\s*(?:秒|s\b)/i.exec(header.split("\n", 1)[0]);
-    if (requested && Number(requested[1]) > 0) return clampVideoSeconds(requested[1]);
+    if (requested && Number(requested[1]) > 0) return wholeSeconds(Number(requested[1]));
 
     const range = /(?:原片|全片|时间码|时间区间|起止时间|^)[ \t:]*((?:\d+:)?\d+:\d{2}(?:\.\d+)?)\s*(?:[-–—~至到]|-->)\s*((?:\d+:)?\d+:\d{2}(?:\.\d+)?)/m.exec(header);
     if (range) {
@@ -22,12 +27,12 @@ function shotSeconds(text: string) {
         };
         const start = clock(range[1]), end = clock(range[2]);
         const duration = end.seconds - start.seconds + (end.fraction - start.fraction);
-        if (duration > 0) return clampVideoSeconds(String(duration));
+        if (duration > 0) return wholeSeconds(duration);
     }
     const frames = /共\s*(\d+)\s*帧/.exec(header);
     const fps = /(\d+(?:\.\d+)?)\s*(?:帧\s*\/\s*秒|fps\b)/i.exec(header);
     if (frames && fps && Number(frames[1]) > 0 && Number(fps[1]) > 0)
-        return clampVideoSeconds(String(Number(frames[1]) / Number(fps[1])));
+        return wholeSeconds(Number(frames[1]) / Number(fps[1]));
 }
 
 export function parseShots(text:string,split:"headings"|"paragraphs"|"lines"|"sections"="headings"):Shot[] {

@@ -196,7 +196,10 @@ export function saveModelLayout(config,index,body) {
         if (!["","text","image","video","audio"].includes(row.type) || typeof row.group!=="string" ||
             /[\x00-\x1f\x7f]/.test(row.group) || /^sk-/i.test(row.group.trim()) || row.group.trim()==="全部")
             throw denied(400,"请检查模型类型和分组名称。");
-        return {model:row.model,type:row.type,group:row.group.trim()};
+        const maxVideoSeconds = row.maxVideoSeconds ?? index.layout.get(row.model)?.maxVideoSeconds ?? 30;
+        if (!Number.isSafeInteger(maxVideoSeconds) || maxVideoSeconds < 4)
+            throw denied(400,"视频最大秒数必须是至少 4 秒的整数。");
+        return {model:row.model,type:row.type,group:row.group.trim(),maxVideoSeconds};
     });
     // Only replace active slots. Restoring a paused channel/model keeps its group and position.
     let cursor=0;
@@ -220,6 +223,7 @@ function arrangeModels(config,channels,rates,catalog) {
         i.override=row?.type||"";
         i.type=i.override||i.autoType;
         i.collection=row?.group||"";
+        i.maxVideoSeconds=row?.maxVideoSeconds??30;
         i.rank=row?.rank??saved.size;
         return i;
     }));
@@ -229,7 +233,8 @@ function arrangeModels(config,channels,rates,catalog) {
     items.forEach((item,rank)=>{
         item.rank=rank;
         if(item.added && item.channelEnabled)layout.set(item.model,{
-            model:item.model,capability:item.type,collection:item.collection,provider:item.channelName
+            model:item.model,capability:item.type,collection:item.collection,provider:item.channelName,
+            ...(item.type==="video"?{maxVideoSeconds:item.maxVideoSeconds}:{})
         });
     });
     catalog.push(...layout.keys());
