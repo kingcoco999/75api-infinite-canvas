@@ -19,7 +19,7 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { ActiveConnectionPath, ConnectionPath } from "@workbench/components/canvas/canvas-connections";
 import { CanvasNodeContextMenu } from "@workbench/components/canvas/canvas-context-menu";
 import { CanvasNodeHoverToolbar, CanvasNodeInfoModal } from "@workbench/components/canvas/canvas-node-hover-toolbar";
-import { CanvasSelectionToolbar } from "@workbench/components/canvas/canvas-selection-toolbar";
+import { CanvasSelectionToolbar, selectionHitTest } from "@workbench/components/canvas/canvas-selection-toolbar";
 import { InfiniteCanvas } from "@workbench/components/canvas/infinite-canvas";
 import { Minimap } from "@workbench/components/canvas/canvas-mini-map";
 import { CanvasNode } from "@workbench/components/canvas/canvas-node";
@@ -519,7 +519,12 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
     const infoNode = nodeInfo ? nodeById.get(nodeInfo.nodeId) || null : null;
     const hasMultipleSelectedNodes = selectedNodeIds.size > 1;
     const selectedNodes = useMemo(() => nodes.filter((node) => selectedNodeIds.has(node.id)), [nodes, selectedNodeIds]);
-    const activeNodeId = hasMultipleSelectedNodes ? null : hoveredNodeId || (selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
+    const hitSelection = useMemo(() => selectionHitTest(selectedNodes, viewport.k, screenToCanvas), [selectedNodes, viewport.k, screenToCanvas]);
+    const isInSelection = selectionBox || connectingParams || referencePickerNodeId || isNodeResizing || fullscreenNode ? undefined : hitSelection;
+    const selectedMedia = useMemo(() => new Set(selectedNodes
+        .filter(node => node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video)
+        .map(node => node.id)), [selectedNodes]);
+    const activeNodeId = hasMultipleSelectedNodes ? null : selectedMedia.size ? singleSelectedNodeId : hoveredNodeId || singleSelectedNodeId;
     const relatedHighlight = useMemo(() => {
         const nodeIds = new Set<string>();
         const connectionIds = new Set<string>();
@@ -738,12 +743,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         [selectNodeByEvent],
     );
 
-    const handleNodeMouseDown = useCallback((event: ReactMouseEvent, nodeId: string) => {
-        event.stopPropagation();
-        if (event.button !== 0) return;
-        // Capture already selected the node; this only starts dragging, with a fallback selection if capture did not run.
+    const beginNodeDrag = useCallback((event: Pick<ReactMouseEvent, "clientX" | "clientY">, nextSelected: Set<string>) => {
         const currentNodes = nodesRef.current;
-        const nextSelected = pendingSelectionRef.current ?? selectNodeByEvent(event, nodeId).nextSelected;
         pendingSelectionRef.current = null;
         const dragIds = new Set(nextSelected);
         currentNodes.forEach((node) => {
@@ -766,7 +767,25 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
         previewRef.current = session.beginPreview();
         nodeDraggingRef.current = true;
         setIsNodeDragging(true);
-    }, []);
+    }, [session]);
+
+    const handleNodeMouseDown = useCallback((event: ReactMouseEvent, nodeId: string) => {
+        event.stopPropagation();
+        if (event.button !== 0) return;
+        const selected = pendingSelectionRef.current ?? selectNodeByEvent(event, nodeId).nextSelected;
+        beginNodeDrag(event, selected);
+    }, [beginNodeDrag, selectNodeByEvent]);
+
+    const handleSelectionDragStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+        const selected = selectedNodeIdsRef.current;
+        if (selected.size < 2 || dragRef.current.isDraggingNode) return;
+        setContextMenu(null);
+        setNodeCreatePosition(null);
+        setHoveredNodeId(null);
+        setToolbarNodeId(null);
+        setDialogNodeId(null);
+        beginNodeDrag(event, selected);
+    };
 
     const finishNodeDrag = useCallback((clientX?: number, clientY?: number, disableSnap = false) => {
         if (rafRef.current) {
@@ -1153,6 +1172,8 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                         if (!referencePickerNodeId) handleCanvasMouseDown(event);
                     }}
                     onCanvasDeselect={referencePickerNodeId ? undefined : deselectCanvas}
+                    onSelectionDragStart={handleSelectionDragStart}
+                    isInSelection={isInSelection}
                     onCanvasDoubleClick={(event) => {
                         if (referencePickerNodeId) return;
                         setContextMenu(null);
@@ -1169,8 +1190,10 @@ function InfiniteCanvasPage({ project, session }: { project: CanvasProject; sess
                                 from={from}
                                 to={to}
                                 scale={viewport.k}
+                                isInSelection={isInSelection}
                                 onCut={connectingParams || referencePickerNodeId || selectionBox || isNodeDragging || isNodeResizing || contextMenu ? undefined : cutConnection}
                                 active={selectedConnectionId === connection.id || relatedHighlight.connectionIds.has(connection.id)}
+                                flowing={selectedMedia.has(from.id) || selectedMedia.has(to.id)}
                                 onSelect={() => {
                                     setSelectedConnectionId(connection.id);
                                     setSelectedNodeIds(new Set());

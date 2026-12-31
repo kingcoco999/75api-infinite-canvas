@@ -1,0 +1,25 @@
+/* Follow the same accent as the node outline. A quiet rail stays visible between sweeps. */
+.canvas-wire-selected {
+    color: var(--canvas-node-activeStroke, #2f80ff);
+}
+.canvas-wire-selected > .canvas-wire-line {
+    stroke: color-mix(in srgb, currentColor 40%, var(--wire-ink));
+    stroke-opacity: .62;
+}
+.canvas-wire-flow {
+    pointer-events: none;
+    animation: wire-appear .36s ease-out both;
+}
+.canvas-wire-flow .wire-peak {
+    stop-color: color-mix(in srgb, currentColor 88%, var(--wire-ink));
+}
+.dark .canvas-wire-flow .wire-peak {
+    stop-color: color-mix(in srgb, currentColor 24%, var(--wire-ink));
+}
+@keyframes wire-appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .canvas-wire-flow { display: none; }
+}

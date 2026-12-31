@@ -12,6 +12,20 @@ import { floatingToolbarStyle } from "./canvas-toolbar-content";
 
 const SELECTION_PAD = 14;
 
+// Hit-test the existing outline in canvas coordinates without a layer over the nodes.
+export function selectionHitTest(nodes: CanvasNodeData[], scale: number, toCanvas: (x: number, y: number) => { x: number; y: number }) {
+    if (nodes.length < 2) return undefined;
+    const bounds = nodeBounds(nodes);
+    const pad = SELECTION_PAD / scale;
+    const radius = Math.min(16 / scale, (bounds.right - bounds.left) / 2 + pad, (bounds.bottom - bounds.top) / 2 + pad);
+    return (clientX: number, clientY: number) => {
+        const { x, y } = toCanvas(clientX, clientY);
+        const dx = Math.max(0, Math.max(bounds.left - x, x - bounds.right) - pad + radius);
+        const dy = Math.max(0, Math.max(bounds.top - y, y - bounds.bottom) - pad + radius);
+        return dx * dx + dy * dy <= radius * radius;
+    };
+}
+
 export function CanvasSelectionToolbar({ nodes, viewport, canvasWidth, showToolbar }: { nodes: CanvasNodeData[]; viewport: ViewportTransform; canvasWidth: number; showToolbar: boolean }) {
     const { items, theme, execute, renderItemContent } = usePluginMenu({ location: "canvas.selectionToolbar", nodeIds: nodes.map((node) => node.id) }, []);
     if (nodes.length < 2) return null;

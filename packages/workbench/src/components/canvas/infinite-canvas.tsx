@@ -11,6 +11,8 @@ type InfiniteCanvasProps = {
     backgroundMode?: CanvasBackgroundMode;
     onViewportChange: (viewport: ViewportTransform) => void;
     onCanvasMouseDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
+    onSelectionDragStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
+    isInSelection?: (x: number, y: number) => boolean;
     onCanvasDeselect?: () => void;
     onCanvasDoubleClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
     onContextMenu?: (event: React.MouseEvent) => void;
@@ -20,7 +22,7 @@ type InfiniteCanvasProps = {
 
 const navigationBoundary = "[data-canvas-no-zoom],[role='dialog'],[role='alertdialog'],[role='menu'],[role='listbox']";
 
-export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = "lines", onViewportChange, onCanvasMouseDown, onCanvasDeselect, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
+export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = "lines", onViewportChange, onCanvasMouseDown, onSelectionDragStart, isInSelection, onCanvasDeselect, onCanvasDoubleClick, onContextMenu, onDrop, children }: InfiniteCanvasProps) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const panState = useRef({
         isPanning: false,
@@ -37,6 +39,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     const [isSpacePressed, setIsSpacePressed] = useState(false);
     const [isControlPressed, setIsControlPressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
+    const [overSelection, setOverSelection] = useState(false);
 
     useEffect(() => {
         scaleRef.current = viewport.k;
@@ -114,12 +117,22 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
         });
     };
 
+    const canDragSelection = (event: React.PointerEvent<HTMLDivElement>) =>
+        isInSelection && !event.ctrlKey && !isSpacePressed && !event.shiftKey && !event.metaKey &&
+        event.target instanceof Element && !event.target.closest("[data-node-id],button,input,textarea,select,[contenteditable='true']") &&
+        isInSelection(event.clientX, event.clientY);
+
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
         if (!target || !event.currentTarget.contains(target) || target.closest(navigationBoundary)) return;
         if (target?.closest("[data-connection-create-menu]")) return;
         const isBackgroundClick = !target?.closest("[data-node-id],[data-connection-id]");
         const temporaryTool = event.ctrlKey || isSpacePressed;
+        if (event.button === 0 && onSelectionDragStart && canDragSelection(event)) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            onSelectionDragStart(event);
+            return;
+        }
         const activeTool = temporaryTool ? (tool === "select" ? "pan" : "select") : tool;
         const shouldPan = event.button === 1 || (event.button === 0 && activeTool === "pan" && isBackgroundClick);
 
@@ -148,8 +161,9 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
     };
 
     const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
         const target = event.target instanceof Element ? event.target : null;
-        if (!target || !event.currentTarget.contains(target) || target.closest(navigationBoundary) || target.closest("[data-node-id],[data-connection-id]")) return;
+        if (!target || !event.currentTarget.contains(target) || target.closest(navigationBoundary) || target.closest("[data-node-id],[data-connection-id]") || isInSelection?.(event.clientX, event.clientY)) return;
         onCanvasDoubleClick?.(event);
     };
 
@@ -213,7 +227,7 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
 
     const temporaryTool = isControlPressed || isSpacePressed;
     const activeTool = temporaryTool ? (tool === "select" ? "pan" : "select") : tool;
-    const cursor = isPanning ? "grabbing" : activeTool === "pan" ? "grab" : undefined;
+    const cursor = isPanning ? "grabbing" : isInSelection && overSelection && !temporaryTool ? "move" : activeTool === "pan" ? "grab" : undefined;
 
     return (
         <div
@@ -221,6 +235,8 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
             className="relative h-full w-full select-none overflow-hidden"
             style={{ background: theme.canvas.background, cursor }}
             onPointerDown={handlePointerDown}
+            onPointerMove={isInSelection ? (event) => setOverSelection(Boolean(canDragSelection(event))) : undefined}
+            onPointerLeave={() => setOverSelection(false)}
             onDoubleClick={handleDoubleClick}
             onWheel={handleWheel}
             onContextMenu={onContextMenu}

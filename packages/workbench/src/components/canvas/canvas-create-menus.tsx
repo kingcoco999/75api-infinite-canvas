@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronRight, Puzzle } from "lucide-react";
+import { ChevronRight, FolderOpen, Puzzle } from "lucide-react";
+import { toast } from "sonner";
+import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
+import { hostActions } from "@workbench/lib/canvas/host-actions";
 import { getNodePluginId, listNodeDefinitions } from "@workbench/lib/canvas/node-registry";
 import { MOTION_POPOVER_SPRING } from "@workbench/components/ui/react-bits";
 
@@ -84,6 +87,12 @@ export function NodeCreateMenu({ position, scale = 1, onClose }: { position: Pos
     }, [onClose]);
     const panelClass = "max-h-[70vh] w-[240px] overflow-x-hidden overflow-y-auto rounded-xl border p-1.5 shadow-lg backdrop-blur thin-scrollbar";
     const panelStyle = { background: theme.node.panel, borderColor: theme.node.stroke, color: theme.node.text };
+    const addAssets = () => {
+        onClose();
+        void hostActions.canvasOpenMediaPicker({ position: { ...position }, rememberFolder: true }).catch(() => {
+            toast.error("无法打开文件选择窗口，请重试。", workbenchMessageOptions.error);
+        });
+    };
     return (
         <div
             ref={menuRef}
@@ -108,6 +117,14 @@ export function NodeCreateMenu({ position, scale = 1, onClose }: { position: Pos
                     </span>
                     <ChevronRight className={`size-4 opacity-45 transition-transform duration-200 ${extensions ? "rotate-90" : ""}`} />
                 </button> : null}
+                <div role="separator" className="my-1 border-t" style={{ borderColor: theme.toolbar.border }} />
+                <button type="button" onClick={addAssets} className="flex min-h-14 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 focus-visible:bg-black/5 dark:hover:bg-white/10 dark:focus-visible:bg-white/10">
+                    <span className="grid size-5 shrink-0 place-items-center" style={{ color: theme.node.muted }}><FolderOpen className="size-4" /></span>
+                    <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium leading-5">添加资产</span>
+                        <span className="mt-0.5 block text-xs leading-4" style={{ color: theme.node.muted }}>从本机选择图片、视频或音频</span>
+                    </span>
+                </button>
             </motion.div>
             <AnimatePresence>
                 {extensions ? <motion.div
