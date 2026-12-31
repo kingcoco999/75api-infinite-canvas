@@ -1,12 +1,16 @@
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { UserStatusActions } from "@workbench/components/layout/user-status-actions";
+import { canvasThemes } from "@workbench/lib/canvas-theme";
+import { useThemeStore } from "@workbench/stores/use-theme-store";
 
 export function CanvasTopBar({ canvasScope }: { canvasScope: ScopeBinding }) {
-    return <div className="pointer-events-none absolute left-0 right-0 top-0 z-50 flex h-16 items-center justify-between pl-1 pr-4">
-        <div className="pointer-events-auto flex min-w-0 items-center gap-2">
+    const theme = canvasThemes[useThemeStore(state => state.theme)];
+    const panel = { backgroundColor: theme.node.panel, color: theme.node.text };
+    return <div className="pointer-events-none absolute inset-x-0 top-0 z-50 flex h-16 items-center justify-between gap-2 px-2">
+        <div className="pointer-events-auto flex h-12 min-w-0 items-center rounded-xl px-2" style={panel}>
             <UserStatusActions variant="canvas" region="canvas-leading" canvasScope={canvasScope} />
         </div>
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto flex h-12 shrink-0 items-center rounded-xl pl-2 pr-1" style={panel}>
             <UserStatusActions variant="canvas" canvasScope={canvasScope} />
         </div>
     </div>;

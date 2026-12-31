@@ -170,14 +170,15 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={MOTION_POPOVER_SPRING}
             data-canvas-no-zoom
-            className="origin-top rounded-2xl border p-3 shadow-2xl backdrop-blur"
-            style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
+            className="min-w-0 origin-top rounded-2xl border p-3 shadow-2xl"
+            style={{ background: theme.node.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             onWheel={(event) => event.stopPropagation()}
         >
             <CanvasNodeReferenceBar nodeId={node.id} scope={ctx.scope} nodes={nodes} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={onStartReferenceSelection} />
             <CanvasPromptChipInput
+                suspended={expanded}
                 value={prompt}
                 references={mentionReferences}
                 fileMentions={fileMentions}
@@ -255,8 +256,8 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
                     </span>
                 </Button>
             </div>
-            <CanvasDialog title="编辑提示词" open={expanded} width={760} onClose={() => setExpanded(false)}>
-                <div data-canvas-no-zoom className="pt-2" onWheelCapture={(event) => event.stopPropagation()}>
+            <CanvasDialog title="编辑提示词" open={expanded} width={800} height={680} onClose={() => setExpanded(false)}>
+                <div data-canvas-no-zoom className="canvas-prompt-expanded flex min-h-0 min-w-0 flex-1 flex-col pt-2">
                     <CanvasNodeReferenceBar nodeId={node.id} scope={ctx.scope} nodes={nodes} connectedNodes={connectedNodes} onDisconnect={onDisconnectReference} onStartSelection={(nodeId) => { setExpanded(false); onStartReferenceSelection?.(nodeId); }} />
                     <CanvasPromptChipInput
                         value={prompt}
@@ -264,11 +265,11 @@ export function CanvasNodePromptPanel({ ctx, session, mode, onImageSettingsOpenC
                         fileMentions={fileMentions}
                         mentionRevision={mentionRevision}
                         onChange={updatePrompt}
-                        className="thin-scrollbar h-[52dvh] min-h-80 w-full cursor-text overflow-y-auto rounded-xl border p-4 text-[15px] leading-6 outline-none"
+                        className="thin-scrollbar h-full w-full rounded-xl border p-4 text-[15px] leading-6 outline-none"
                         style={{ background: "transparent", borderColor: theme.toolbar.border, color: theme.node.text }}
                         placeholder={promptPlaceholder}
                     />
-                    {mentionButton && <div className="mt-2 flex justify-end">{mentionButton}</div>}
+                    {mentionButton && <div className="mt-2 flex shrink-0 justify-end">{mentionButton}</div>}
                 </div>
             </CanvasDialog>
         </motion.div>

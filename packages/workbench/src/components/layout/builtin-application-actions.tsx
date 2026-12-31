@@ -63,8 +63,8 @@ function CanvasAgentAction() {
         <span className="h-6 w-px" style={{ background: theme.toolbar.border }} />
         <Button
             variant="ghost"
-            className="h-10 rounded-xl px-3 font-medium"
-            style={{ background: open ? theme.toolbar.activeBg : theme.toolbar.panel, color: theme.node.text, boxShadow: "0 10px 30px rgba(28,25,23,.10)" }}
+            className="h-10 rounded-lg px-3 font-medium"
+            style={{ background: open ? theme.toolbar.activeBg : undefined, color: theme.node.text }}
             onClick={() => {
                 const panel = useAgentStore.getState();
                 if (panel.panelOpen) panel.closePanel();

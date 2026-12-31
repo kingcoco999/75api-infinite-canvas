@@ -10,6 +10,10 @@
     pointer-events: none;
     animation: wire-appear .36s ease-out both;
 }
+/* Keep the wires visible without repainting animated SVG masks behind the editor. */
+body:has(.canvas-prompt-expanded) .canvas-wire-flow {
+    display: none;
+}
 .canvas-wire-flow .wire-peak {
     stop-color: color-mix(in srgb, currentColor 88%, var(--wire-ink));
 }

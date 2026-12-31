@@ -12,13 +12,14 @@ import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { referenceLabelPattern, type CanvasResourceReference } from "@workbench/lib/canvas/canvas-resource-references";
 import type { ConnectedMediaMention } from "@workbench/lib/canvas/media-mentions";
 import { useImagePreview } from "@workbench/hooks/use-image-preview";
-import { getImagePreviewRevision, loadImagePreview, previewUrlFor, subscribeImagePreviews } from "@workbench/services/image-storage";
+import { loadImagePreview, previewUrlFor, subscribeImagePreviews } from "@workbench/services/image-storage";
 
 type Props = {
     value: string;
     references: CanvasResourceReference[];
     fileMentions: ConnectedMediaMention[];
     mentionRevision: number;
+    suspended?: boolean;
     onChange: (value: string) => void;
     onSubmit?: () => void;
     className?: string;
@@ -35,37 +36,48 @@ type Token =
     | { type: "text"; value: string }
     | { type: "reference"; label: string; mention?: string };
 
+function sameReferences(previous: CanvasResourceReference[], current: CanvasResourceReference[]) {
+    return previous.length === current.length && current.every((ref, i) => {
+        const old = previous[i];
+        return ref.id === old.id && ref.label === old.label && ref.kind === old.kind && ref.title === old.title &&
+            ref.text === old.text && ref.signal === old.signal && ref.storageKey === old.storageKey && ref.sourceUrl === old.sourceUrl;
+    });
+}
+
+function sameMentions(previous: ConnectedMediaMention[], current: ConnectedMediaMention[]) {
+    return previous.length === current.length && current.every((m, i) => {
+        const old = previous[i];
+        return m.start === old.start && m.end === old.end && m.label === old.label;
+    });
+}
+
 // Prompt-panel contentEditable input: @ references embed thumbnail chips instead of plain label text.
 // File chips round-trip the original @mention. Manually inserted chips retain their numbered labels.
-export function CanvasPromptChipInput({ value, references, fileMentions, mentionRevision, onChange, onSubmit, className, style, placeholder }: Props) {
+export function CanvasPromptChipInput({ value, references, fileMentions, mentionRevision, suspended, onChange, onSubmit, className, style, placeholder }: Props) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const editorRef = useRef<HTMLDivElement>(null);
     const composingRef = useRef(false);
-    // Track the last value emitted to the parent. An identical focused value is this component's own echo,
-    // so skip rebuilding to preserve the caret and IME. Rebuild external changes even while focused.
-    const lastEmittedRef = useRef<string | null>(null);
-    const renderedReferences = useRef("");
+    const rendered = useRef<{
+        value: string;
+        theme: typeof theme;
+        revision: number;
+        references: CanvasResourceReference[];
+        mentions: ConnectedMediaMention[];
+    } | null>(null);
     const [mention, setMention] = useState<MentionState | null>(null);
     const [activeIndex, setActiveIndex] = useState(0);
     const { preview: imagePreview, openImage } = useImagePreview();
-    const previewRevision = useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
     const currentReferences = useRef(references);
     useLayoutEffect(() => { currentReferences.current = references; }, [references]);
     const openReferenceImage = useCallback((reference: CanvasResourceReference) => {
         if (!currentReferences.current.some((item) => item.active && item.id === reference.id && item.storageKey === reference.storageKey && item.sourceUrl === reference.sourceUrl && item.signal === reference.signal)) return;
         void openImage({ id: reference.id, storageKey: reference.storageKey, url: reference.sourceUrl, signal: reference.signal });
     }, [openImage]);
-    useEffect(() => { for (const reference of references) if (reference.kind === "image") void loadImagePreview(reference.storageKey); }, [references]);
     useLayoutEffect(() => {
         if (imagePreview && !references.some((reference) => reference.active && reference.id === imagePreview.source.id && reference.storageKey === imagePreview.source.storageKey && reference.sourceUrl === imagePreview.source.url && reference.signal === imagePreview.source.signal)) imagePreview.close();
     }, [references, imagePreview]);
 
     const activeReferences = useMemo(() => references.filter((item) => item.active), [references]);
-    const referenceByLabel = useMemo(() => new Map(activeReferences.map((item) => [item.label, item])), [activeReferences]);
-    // Match longer labels first so a shorter label cannot split a longer one.
-    const activeLabels = useMemo(() => Array.from(new Set(activeReferences.map((item) => item.label))).sort((a, b) => b.length - a.length), [activeReferences]);
-    const tokens = useMemo(() => parseTokens(value, activeLabels, fileMentions), [value, activeLabels, fileMentions]);
-    const referenceKey = JSON.stringify([mentionRevision, activeReferences.map(ref => [ref.nodeId, ref.label, ref.storageKey])]);
 
     const candidates = useMemo(() => {
         if (!mention) return [];
@@ -74,30 +86,37 @@ export function CanvasPromptChipInput({ value, references, fileMentions, mention
         return activeReferences.filter((item) => `${item.label} ${item.title} ${item.kind} ${item.text || ""}`.toLowerCase().includes(query));
     }, [mention, activeReferences]);
 
-    // Rebuild the DOM from value when unfocused, or when a focused value is an external change rather than an emitted echo.
-    useEffect(() => {
+    // The canvas supplies fresh arrays on render. Only replace editor content when
+    // the actual text or references changed, never on an unrelated thumbnail load.
+    useLayoutEffect(() => {
         const editor = editorRef.current;
-        if (!editor) return;
-        // 连接/断开后草稿文字不变，也必须将文件名和缩略图互相切换。
-        if (editor.contains(document.activeElement) && value === lastEmittedRef.current && renderedReferences.current === referenceKey) return;
-        renderedReferences.current = referenceKey;
+        if (!editor || suspended || composingRef.current) return;
+        const previous = rendered.current;
+        if (previous && previous.value === value && previous.theme === theme && previous.revision === mentionRevision &&
+            sameReferences(previous.references, activeReferences) &&
+            (editor.contains(document.activeElement) || sameMentions(previous.mentions, fileMentions))) return;
+
+        const referenceByLabel = new Map(activeReferences.map(item => [item.label, item]));
+        const labels = [...referenceByLabel.keys()].sort((a, b) => b.length - a.length);
+        const tokens = parseTokens(value, labels, fileMentions);
         const scrollTop = editor.scrollTop;
-        editor.textContent = "";
+        const content = document.createDocumentFragment();
         tokens.forEach((token) => {
             if (token.type === "text") {
-                editor.append(document.createTextNode(token.value));
+                content.append(document.createTextNode(token.value));
                 return;
             }
             const reference = referenceByLabel.get(token.label);
-            if (reference) editor.append(createReferenceChip(reference, theme, openReferenceImage, token.mention));
-            else editor.append(document.createTextNode(token.mention ?? token.label));
+            if (reference) content.append(createReferenceChip(reference, theme, openReferenceImage, token.mention));
+            else content.append(document.createTextNode(token.mention ?? token.label));
         });
-        editor.scrollTop = scrollTop;
-        lastEmittedRef.current = value;
-    }, [tokens, referenceByLabel, referenceKey, theme, value, openReferenceImage, previewRevision]);
+        editor.replaceChildren(content);
+        if (scrollTop) editor.scrollTop = scrollTop;
+        rendered.current = { value, theme, revision: mentionRevision, references: activeReferences, mentions: fileMentions };
+    }, [activeReferences, fileMentions, mentionRevision, suspended, theme, value, openReferenceImage]);
 
     const emit = (next: string) => {
-        lastEmittedRef.current = next;
+        if (rendered.current) rendered.current.value = next;
         onChange(next);
     };
 
@@ -150,7 +169,7 @@ export function CanvasPromptChipInput({ value, references, fileMentions, mention
     const showPlaceholder = !value.trim();
 
     return (
-        <div className="relative w-full">
+        <div className="relative min-h-0 w-full min-w-0 flex-1">
             {showPlaceholder && placeholder ? (
                 <div className="pointer-events-none absolute left-3 top-2 text-sm leading-5" style={{ color: theme.node.placeholder }}>
                     {placeholder}
@@ -162,15 +181,15 @@ export function CanvasPromptChipInput({ value, references, fileMentions, mention
                 suppressContentEditableWarning
                 role="textbox"
                 aria-multiline="true"
-                className={`${className || ""} overflow-y-auto whitespace-pre-wrap break-words outline-none`}
-                style={{ ...style, cursor: "text" }}
+                className={`${className || ""} min-w-0 max-w-full resize-none overflow-x-hidden overflow-y-auto overscroll-contain whitespace-pre-wrap outline-none`}
+                style={{ ...style, cursor: "text", overflowWrap: "anywhere", scrollbarGutter: "stable", overflowAnchor: "none", contain: "layout paint" }}
                 onInput={() => {
                     if (!composingRef.current) syncFromEditor();
                 }}
                 onPaste={(event) => {
                     const text = event.clipboardData.getData("text/plain");
-                    if (!/[@＠]/.test(text)) return;
-                    // 素材表只粘贴纯文本，避免带入网页链接和样式，同时保留原生编辑撤销。
+                    // Rich clipboard HTML can carry fixed widths, preformatted lines and margins.
+                    if (!text) return;
                     event.preventDefault();
                     if (document.execCommand("insertText", false, text.replace(/\r\n?/g, "\n"))) return;
                     const selection = window.getSelection();
@@ -227,7 +246,6 @@ export function CanvasPromptChipInput({ value, references, fileMentions, mention
                     requestAnimationFrame(syncMention);
                 }}
                 onBlur={() => {
-                    lastEmittedRef.current = null;
                     window.setTimeout(closeMention, 120);
                 }}
             />
@@ -251,7 +269,11 @@ function MentionMenu({ container, rect, references, activeIndex, theme, onSelect
     }, [references]);
 
     useEffect(() => {
-        activeItemRef.current?.scrollIntoView({ block: "nearest" });
+        const menu = menuRef.current, item = activeItemRef.current;
+        if (!menu || !item) return;
+        if (item.offsetTop < menu.scrollTop) menu.scrollTop = item.offsetTop;
+        else if (item.offsetTop + item.offsetHeight > menu.scrollTop + menu.clientHeight)
+            menu.scrollTop = item.offsetTop + item.offsetHeight - menu.clientHeight;
     }, [activeIndex, references]);
 
     const selectReference = (reference: CanvasResourceReference) => {
@@ -278,7 +300,7 @@ function MentionMenu({ container, rect, references, activeIndex, theme, onSelect
             data-canvas-resource-mention-menu="true"
             data-canvas-no-zoom
             data-canvas-shortcuts-ignore
-            className={`fixed z-[1100] max-h-56 w-64 overflow-y-auto rounded-xl border p-1 shadow-2xl backdrop-blur-md ${showAbove ? "origin-bottom-left" : "origin-top-left"}`}
+            className={`fixed z-[1100] max-h-56 w-64 overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl border p-1 shadow-2xl backdrop-blur-md ${showAbove ? "origin-bottom-left" : "origin-top-left"}`}
             style={{ left, top, background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
             onPointerDown={stopCanvasInteraction}
             onMouseDown={stopCanvasInteraction}
@@ -322,7 +344,9 @@ function MentionMenu({ container, rect, references, activeIndex, theme, onSelect
 
 function ReferencePreview({ reference }: { reference: CanvasResourceReference }) {
     const [failed, setFailed] = useState<string>();
-    const preview = reference.kind === "image" ? previewUrlFor(reference.storageKey) : undefined;
+    const key = reference.kind === "image" ? reference.storageKey : undefined;
+    const preview = useSyncExternalStore(subscribeImagePreviews, () => previewUrlFor(key));
+    useEffect(() => { if (key) void loadImagePreview(key); }, [key]);
     if (preview && preview !== failed) return <img src={preview} alt="" onError={() => setFailed(preview)} className="size-9 rounded-md object-cover" />;
     const Icon = reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
     return (
@@ -387,7 +411,7 @@ function createReferenceChip(reference: CanvasResourceReference, theme: (typeof 
         wrapper.appendChild(text);
     }
     if (mention) {
-        wrapper.className = "mx-px inline-flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-md border px-1 text-xs leading-none align-middle" + (reference.kind === "image" ? " cursor-pointer" : "");
+        wrapper.className = "mx-px inline-flex h-7 max-w-[calc(100%_-_2px)] items-center gap-1.5 overflow-hidden rounded-md border px-1 text-xs leading-none align-middle" + (reference.kind === "image" ? " cursor-pointer" : "");
         Object.assign(wrapper.style, { background: theme.toolbar.activeBg, borderColor: theme.toolbar.border, color: theme.node.text });
         const name = document.createElement("span");
         name.className = "min-w-0 truncate";

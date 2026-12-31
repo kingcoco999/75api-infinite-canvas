@@ -8,7 +8,7 @@ import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { MediaPlayer } from "@workbench/components/media-player";
 import { readNodeResource, useNodeRegistryVersion } from "@workbench/lib/canvas/node-registry";
 import { getGroupResourceNodes } from "@workbench/lib/canvas/canvas-resource-references";
-import { getImagePreviewRevision, loadImagePreview, previewUrlFor, subscribeImagePreviews } from "@workbench/services/image-storage";
+import { loadImagePreview, previewUrlFor, subscribeImagePreviews } from "@workbench/services/image-storage";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
@@ -22,9 +22,11 @@ export function CanvasNodeReferenceBar({ nodeId, scope, nodes, connectedNodes, o
     useNodeRegistryVersion((state) => state.version);
     const references = connectedNodes.flatMap((sourceNode) => (sourceNode.type === CanvasNodeType.Group ? getGroupResourceNodes(sourceNode.id, nodes, "render", scope) : [sourceNode]).map((node) => ({ node, sourceNodeId: sourceNode.id })));
     return (
-        <div className="mb-2">
-            <div className="mb-1.5 text-[11px] font-medium" style={{ color: theme.node.muted }}>参考内容</div>
-            <div className="thin-scrollbar flex min-h-12 gap-2 overflow-x-auto pb-1">
+        <div className="mb-2 min-w-0 shrink-0">
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: theme.node.muted }}>
+                参考内容{references.length > 0 && <span className="tabular-nums opacity-75">{references.length}</span>}
+            </div>
+            <div className="thin-scrollbar flex max-h-[min(160px,28dvh)] w-full min-w-0 flex-wrap content-start gap-2 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
                 {references.map(({ node, sourceNodeId }) => <ReferenceItem key={`${sourceNodeId}:${node.id}`} node={node} scope={scope} onRemove={() => onDisconnect?.(sourceNodeId, nodeId)} />)}
                 <button type="button" className="grid size-12 shrink-0 place-items-center rounded-xl border bg-transparent transition hover:opacity-70" style={{ borderColor: theme.toolbar.border, color: theme.node.muted }} title="从画布选择参考节点" onClick={() => onStartSelection?.(nodeId)}>
                     <Plus className="size-4" />
@@ -36,9 +38,9 @@ export function CanvasNodeReferenceBar({ nodeId, scope, nodes, connectedNodes, o
 
 function ReferenceItem({ node, scope, onRemove }: { node: ReadonlyCanvasNode; scope: ScopeBinding; onRemove: () => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    useSyncExternalStore(subscribeImagePreviews, getImagePreviewRevision);
     const resource = readNodeResource(node, "render", scope);
-    const thumbnail = resource?.kind === "image" ? previewUrlFor(resource.storageKey) : undefined;
+    const key = resource?.kind === "image" ? resource.storageKey : undefined;
+    const thumbnail = useSyncExternalStore(subscribeImagePreviews, () => previewUrlFor(key));
     const [failed, setFailed] = useState<string>();
     const trigger = useRef<HTMLDivElement>(null);
     const [popover, setPopover] = useState<AbortController | null>(null);
