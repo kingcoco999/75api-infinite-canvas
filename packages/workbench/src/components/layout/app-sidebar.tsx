@@ -12,6 +12,7 @@ import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import type { CreateSession } from "@workbench/services/create/logs";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { useCanvasGroups } from "@workbench/hooks/use-canvas-groups";
 import { useCreateSessionStore } from "@workbench/stores/use-create-session-store";
 
 const RECENT_LIMIT = 5;
@@ -23,7 +24,7 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
     const { search } = useLocation();
     const sessions = useCreateSessionStore((state) => state.sessions);
     const hydrated = useCreateSessionStore((state) => state.hydrated);
-    const projects = useCanvasStore((state) => state.projects);
+    const projects = useCanvasGroups();
     const projectsHydrated = useCanvasStore((state) => state.hydrated);
     const activeSession = new URLSearchParams(search).get("session");
     const navigate = useNavigate();
@@ -170,7 +171,7 @@ export function AppSidebar({ items, brand, collapsed = false, onToggle }: Pick<P
             <Section title="画布历史" allTo="/canvas" createTo="/canvas?mode=new" createLabel="新建画布">
                 {!projectsHydrated ? <SidebarListSkeleton /> : projects.length ? <LayoutGroup id="sidebar-projects">
                     <div className="space-y-0.5" onMouseLeave={() => setHoveredProject(null)}>
-                        {projects.slice(0, RECENT_LIMIT).map((project) => <Link key={project.id} to={`/canvas/${encodeURIComponent(project.id)}`}
+                        {projects.slice(0, RECENT_LIMIT).map((project) => <Link key={project.id} to={`/canvas/${encodeURIComponent(project.recent.id)}`}
                             onMouseEnter={() => setHoveredProject(project.id)}
                             className="relative flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground">
                             <AnimatePresence>

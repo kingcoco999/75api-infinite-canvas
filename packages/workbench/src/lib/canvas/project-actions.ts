@@ -1,5 +1,6 @@
 import { PluginError } from "@infinite-canvas/shared/plugins";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { canvasGroupFor, canvasPageTitle } from "./canvas-pages";
 
 const deletions = new Map<string, Promise<void>>();
 
@@ -36,11 +37,37 @@ export async function createProject(title: string) {
     return projectId;
 }
 
+export async function createCanvasPage(projectId: string, signal: AbortSignal) {
+    const store = useCanvasStore.getState();
+    const current = store.openProject(projectId);
+    const group = canvasGroupFor(store.projects, projectId);
+    if (!store.hydrated || !current || !group || !store.openProject(group.id)) throw new PluginError("PLUGIN_NOT_FOUND");
+    signal.throwIfAborted();
+    if (group.pages[0].canvasPage) {
+        store.updateProject(group.id, { canvasPage: undefined });
+        await store.flush(group.id);
+        signal.throwIfAborted();
+    }
+    const number = (group.pages.at(-1)?.canvasPage?.number ?? 1) + 1;
+    const id = store.importProject({
+        title: canvasPageTitle(group.title, number),
+        canvasPage: { rootId: group.id, number },
+        backgroundMode: current.backgroundMode,
+        showImageInfo: current.showImageInfo,
+    });
+    await store.flush(id);
+    return id;
+}
+
 export async function renameProject(projectId: string, title: string) {
-    if (!useCanvasStore.getState().hydrated) throw new PluginError("PLUGIN_OPERATION_FAILED");
-    if (!useCanvasStore.getState().openProject(projectId)) throw new PluginError("PLUGIN_NOT_FOUND");
-    useCanvasStore.getState().renameProject(projectId, title);
-    await useCanvasStore.getState().flush(projectId);
+    const store = useCanvasStore.getState();
+    if (!store.hydrated) throw new PluginError("PLUGIN_OPERATION_FAILED");
+    const group = canvasGroupFor(store.projects, projectId);
+    if (!group || group.pages.some((page) => !store.openProject(page.id))) throw new PluginError("PLUGIN_NOT_FOUND");
+    for (const page of group.pages) {
+        store.renameProject(page.id, page.id === group.id ? title : canvasPageTitle(title, page.canvasPage!.number));
+    }
+    await Promise.all(group.pages.map((page) => store.flush(page.id)));
 }
 
 export async function deleteProjects(projectIds: string[]) {

@@ -124,6 +124,7 @@ export const pluginStandaloneWorkSchema = z.object({
 export type PluginStandaloneWork = z.infer<typeof pluginStandaloneWorkSchema>;
 export const canvasDocumentSchema = canvasGraphSchema.extend({
     schemaVersion: z.literal(1), id: z.string(), title: z.string(), createdAt: z.string(), updatedAt: z.string(),
+    canvasPage: z.object({ rootId: z.string().min(1), number: z.number().int().min(2) }).optional(),
     pluginDomains: pluginDomainsSchema.optional(),
 }).passthrough();
 export type CanvasDocument = z.infer<typeof canvasDocumentSchema>;

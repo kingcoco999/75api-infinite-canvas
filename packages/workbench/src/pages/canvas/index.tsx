@@ -10,6 +10,7 @@ import { CanvasProjectCard } from "@workbench/components/canvas/canvas-project-c
 import { CanvasSharing } from "@workbench/components/canvas/team-canvas";
 import { AnimatedContent, ClickSpark, FadeContent, Skeleton } from "@workbench/components/ui/react-bits";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import { useCanvasGroups } from "@workbench/hooks/use-canvas-groups";
 import { useCanvasUiStore } from "@workbench/stores/canvas/use-canvas-ui-store";
 import { useProjectExport } from "@workbench/hooks/use-project-export";
 import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
@@ -27,8 +28,9 @@ export default function CanvasPage() {
     const autoOpenRef = useRef<ScopeBinding | null>(null);
     const [failedAutoScope, setFailedAutoScope] = useState<ScopeBinding | null>(null);
     const hydrated = useCanvasStore((state) => state.hydrated);
-    const projects = useCanvasStore((state) => state.projects);
+    const projects = useCanvasGroups();
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
+    const selectedPages = projects.filter((project) => selectedIds.includes(project.id)).flatMap((project) => project.pages);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
 
     const mode = searchParams.get("mode");
@@ -37,9 +39,9 @@ export default function CanvasPage() {
     const createAndEnter = useCallback(async () => {
         if (!scope || scope.signal.aborted) return;
         const query = agentQuery;
-        const id = await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
+        const id = await createProject(`无限画布 ${projects.length + 1}`);
         if (id && !scope.signal.aborted) navigate(`/canvas/${id}${query}`);
-    }, [agentQuery, createProject, navigate, scope]);
+    }, [agentQuery, createProject, navigate, projects.length, scope]);
     const importCanvas = async (file?: File) => {
         if (!file || !scope || scope.signal.aborted) return;
         try {
@@ -55,11 +57,11 @@ export default function CanvasPage() {
     useEffect(() => {
         if (!hydrated || !scope || autoOpenRef.current === scope || (mode !== "new" && mode !== "recent")) return;
         autoOpenRef.current = scope;
-        const recent = mode === "recent" ? projects[0]?.id : undefined;
+        const recent = mode === "recent" ? projects[0]?.recent.id : undefined;
         const query = agentQuery;
         void Promise.resolve().then(async () => {
             if (scope.signal.aborted) return;
-            const id = recent ?? await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
+            const id = recent ?? await createProject(`无限画布 ${projects.length + 1}`);
             if (scope.signal.aborted) return;
             if (id) navigate(`/canvas/${id}${query}`);
             else setFailedAutoScope(scope);
@@ -81,16 +83,16 @@ export default function CanvasPage() {
                             <CanvasSharing />
                             {selectedIds.length ? (
                                 <>
-                                    <Button variant="outline" disabled={!hydrated} onClick={() => void exportProjects(projects.filter((project) => selectedIds.includes(project.id)), `无限画布-${selectedIds.length}`)}>
+                                    <Button variant="outline" disabled={!hydrated} onClick={() => void exportProjects(selectedPages, `无限画布-${selectedIds.length}`)}>
                                         <Download className="size-4" />导出选中
                                     </Button>
-                                    <Button variant="outline" disabled={!hydrated} onClick={() => setDeleteIds(selectedIds)}>
+                                    <Button variant="outline" disabled={!hydrated} onClick={() => setDeleteIds(selectedPages.map((page) => page.id))}>
                                         删除选中
                                     </Button>
                                 </>
                             ) : null}
                             {projects.length ? (
-                                <Button variant="outline" disabled={!hydrated} onClick={() => setDeleteIds(projects.map((project) => project.id))}>
+                                <Button variant="outline" disabled={!hydrated} onClick={() => setDeleteIds(projects.flatMap((project) => project.pages.map((page) => page.id)))}>
                                     删除全部
                                 </Button>
                             ) : null}

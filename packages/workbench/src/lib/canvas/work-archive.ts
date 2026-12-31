@@ -21,7 +21,7 @@ export class ArchivePublishError extends Error {
 
 function canvasSnapshot(project: ReadonlySnapshot<CanvasProject>) {
     const { schemaVersion, id, title, createdAt, updatedAt, nodes, connections, pluginDomains, viewport, backgroundMode, showImageInfo } = project as CanvasProject;
-    const document: CanvasDocument = { schemaVersion, id, title, createdAt, updatedAt, nodes: nodes.map(cloneNodeForCopy), connections, ...(pluginDomains && { pluginDomains }) };
+    const document: CanvasDocument = { schemaVersion, id, title, createdAt, updatedAt, nodes: nodes.map(cloneNodeForCopy), connections, ...(pluginDomains && { pluginDomains }), ...(project.canvasPage && { canvasPage: project.canvasPage }) };
     const snapshot = mapCanvasResources(document, (resource) => resource.key);
     const preferences = structuredClone({ viewport, backgroundMode, showImageInfo });
     return { kind: "canvas" as const, document: snapshot, preferences };
@@ -72,9 +72,16 @@ export async function exportWorkArchive(works: PluginStandaloneWork[], signal: A
 async function prepare(archive: WorkArchive, operation: "import" | "copy", signal: AbortSignal, title?: string): Promise<Prepared[]> {
     const blobs = new Map(archive.files.map(({ resource, blob }) => [archiveResourceId(resource), blob]));
     const prepared: Prepared[] = [];
+    // 仅允许引用本次导入包内的首页，禁止副本或单独导入的页面挂回旧项目。
+    const rootIds = new Map<string, string>();
+    for (const entry of archive.entries) {
+        if (entry.kind !== "canvas" || entry.document.canvasPage) continue;
+        if (rootIds.has(entry.document.id)) throw new StorageError("STORAGE_INVALID");
+        rootIds.set(entry.document.id, crypto.randomUUID());
+    }
     for (const entry of archive.entries) {
         signal.throwIfAborted();
-        const id = crypto.randomUUID();
+        const id = entry.kind === "canvas" && !entry.document.canvasPage ? rootIds.get(entry.document.id)! : crypto.randomUUID();
         const files: ArchiveInstall["files"] = [];
         const targets = new Map<string, string>();
         for (const [identity, source] of archiveResources(entry)) {
@@ -90,6 +97,11 @@ async function prepare(archive: WorkArchive, operation: "import" | "copy", signa
             next = { kind: "work", work: { ...mapWorkResources(entry.work, remap), workId: id, title: title ?? entry.work.title } };
         } else {
             const document = mapCanvasResources(entry.document, remap);
+            if (document.canvasPage) {
+                const rootId = rootIds.get(document.canvasPage.rootId);
+                if (rootId) document.canvasPage = { ...document.canvasPage, rootId };
+                else delete document.canvasPage;
+            }
             const now = new Date().toISOString();
             const threadIds = new Map(entry.threads.map((thread) => [thread.id, crypto.randomUUID()]));
             next = { kind: "canvas", document: { ...document, id, title: title ?? document.title, createdAt: now, updatedAt: now, nodes: document.nodes.map(cloneNodeForCopy) },

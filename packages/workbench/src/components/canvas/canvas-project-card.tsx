@@ -5,12 +5,15 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { SpotlightCard } from "@workbench/components/ui/react-bits";
 
-import { useCanvasStore, type CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
+import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
+import type { CanvasGroup } from "@workbench/lib/canvas/canvas-pages";
 import { useCanvasUiStore } from "@workbench/stores/canvas/use-canvas-ui-store";
 import { useProjectExport } from "@workbench/hooks/use-project-export";
 import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-actions";
 
-export function CanvasProjectCard({ project }: { project: CanvasProject }) {
+export function CanvasProjectCard({ project }: { project: CanvasGroup }) {
+    const nodes = project.pages.reduce((sum, page) => sum + page.nodes.length, 0);
+    const connections = project.pages.reduce((sum, page) => sum + page.connections.length, 0);
     const exportProjects = useProjectExport();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -28,7 +31,7 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
     const titleEdit = useRef<{ title: string; pending: boolean } | null>(editing ? { title: editingTitle, pending: false } : null);
     const selected = selectedIds.includes(project.id);
     const open = () => {
-        navigate(`/canvas/${project.id}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`);
+        navigate(`/canvas/${encodeURIComponent(project.recent.id)}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`);
     };
     const beginTitleEditing = () => {
         titleEdit.current = { title: project.title, pending: false };
@@ -83,13 +86,13 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
                     >
                         <h2 className="truncate text-xl font-semibold">{project.title}</h2>
                         <p className="mt-3 text-sm leading-6 text-stone-600 dark:text-stone-400">
-                            {deletionStatus === "pending" ? "正在删除画布…" : deletionStatus === "error" ? "删除未完成，请重试" : `${project.nodes.length} 个节点 · ${project.connections.length} 条连线`}
+                            {deletionStatus === "pending" ? "正在删除画布…" : deletionStatus === "error" ? "删除未完成，请重试" : `${project.pages.length > 1 ? project.pages.length + " 张画布 · " : ""}${nodes} 个节点 · ${connections} 条连线`}
                         </p>
                     </button>
                 )}
             </div>
             <div className="mt-8 flex items-end justify-between gap-3">
-                <p className="text-xs text-stone-500">{`更新于 ${new Date(project.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}`}</p>
+                <p className="text-xs text-stone-500">{`更新于 ${new Date(project.recent.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}`}</p>
                 <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
                     {editing ? (
                         <>
@@ -98,9 +101,9 @@ export function CanvasProjectCard({ project }: { project: CanvasProject }) {
                         </>
                     ) : (
                         <>
-                            <Button variant="ghost" size="icon-xs" disabled={Boolean(deletionStatus)} onClick={() => void exportProjects([project], project.title || "无限画布")} aria-label="导出"><Download className="size-4" /></Button>
+                            <Button variant="ghost" size="icon-xs" disabled={Boolean(deletionStatus)} onClick={() => void exportProjects(project.pages, project.title || "无限画布")} aria-label="导出"><Download className="size-4" /></Button>
                             <Button variant="ghost" size="icon-xs" disabled={Boolean(deletionStatus)} onClick={beginTitleEditing} aria-label="重命名"><Pencil className="size-4" /></Button>
-                            <Button variant="ghost" size="icon-xs" disabled={deletionStatus === "pending"} aria-busy={deletionStatus === "pending"} onClick={() => setDeleteIds([project.id])} aria-label={deletionStatus === "error" ? "重试删除" : "删除"}>
+                            <Button variant="ghost" size="icon-xs" disabled={deletionStatus === "pending"} aria-busy={deletionStatus === "pending"} onClick={() => setDeleteIds(project.pages.map((page) => page.id))} aria-label={deletionStatus === "error" ? "重试删除" : "删除"}>
                                 {deletionStatus === "pending" ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
                             </Button>
                         </>
