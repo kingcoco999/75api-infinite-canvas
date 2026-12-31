@@ -46,15 +46,21 @@ export async function importAppConfig(file: File) {
     if (!workspace.success) throw new Error("配置文件格式不正确");
     const config = data.config;
     await Promise.all([channelWrites.flush(), workspaceConfigWrites.flush()]);
-    const { scripts, removedBuiltinIds } = data.callScripts;
-    await updateCallScripts(() => ({ scripts, removedBuiltinIds }));
-    const currentGroups = useConfigStore.getState().config.channels.flatMap((channel) => channel.groups);
-    void updateChannels(config.channels.map((channel) => ({ ...channel, groups: channel.groups.map((group) => {
-        const current = currentGroups.find((item) => item.id === group.id);
-        return { ...group, hasApiKey: Boolean(group.apiKey || (group.hasApiKey && (current?.apiKey || current?.hasApiKey))) };
-    }) })));
-    await channelWrites.flush();
+    if (!window.canvas75) {
+        const { scripts, removedBuiltinIds } = data.callScripts;
+        await updateCallScripts(() => ({ scripts, removedBuiltinIds }));
+        const currentGroups = useConfigStore.getState().config.channels.flatMap((channel) => channel.groups);
+        void updateChannels(config.channels.map((channel) => ({ ...channel, groups: channel.groups.map((group) => {
+            const current = currentGroups.find((item) => item.id === group.id);
+            return { ...group, hasApiKey: Boolean(group.apiKey || (group.hasApiKey && (current?.apiKey || current?.hasApiKey))) };
+        }) })));
+        await channelWrites.flush();
+    }
     await saveWorkspaceConfig(workspace.data);
-    useConfigStore.setState({ config: { ...config, channels: useConfigStore.getState().config.channels } });
+    // A managed catalog can change while the import is running. Keep the latest local bindings.
+    const { channels, models, model, textModel, imageModel, videoModel, audioModel, managedAgentSettings } = useConfigStore.getState().config;
+    useConfigStore.setState({ config: window.canvas75
+        ? { ...config, channels, models, model, textModel, imageModel, videoModel, audioModel, managedAgentSettings, channelMode: "local", apiKey: "", baseUrl: "" }
+        : { ...config, channels } });
     usePromptSourceStore.getState().saveConfig(data.promptSources);
 }

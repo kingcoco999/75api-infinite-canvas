@@ -15,7 +15,7 @@ import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { sendAgentMessage } from "@workbench/services/api/agent-chat";
 import { useAgentChatStore } from "@workbench/stores/use-agent-chat-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
-import { findGroupModel, updateChannels, useConfigStore } from "@workbench/stores/use-config-store";
+import { findGroupModel, updateAgentModelSettings, useConfigStore } from "@workbench/stores/use-config-store";
 import type { AgentModelSettings, ReasoningEffort } from "@infinite-canvas/shared/model-execution";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import "./agent-chat-settings.css";
@@ -33,14 +33,8 @@ export function AgentChatSettings() {
         return !state.storageError && Boolean(thread && !state.receiving.has(thread.id) && (thread.contextMessages ?? thread.messages).filter((message) => message.role === "user").length > 2);
     });
     const update = (patch: Partial<AgentModelSettings>) => {
-        const current = useConfigStore.getState().config;
-        if (!target?.model || current.textModel !== config.textModel) return;
-        const name = target.model.name;
-        void updateChannels(current.channels.map((channel) => channel.id !== target.channel.id ? channel : {
-            ...channel, groups: channel.groups.map((group) => group.id !== target.group.id ? group : {
-                ...group, models: group.models.map((model) => model.name !== name ? model : { ...model, agentSettings: { ...model.agentSettings, ...patch } }),
-            }),
-        })).catch(() => toast.error("模型设置尚未保存，请检查连接后重试。", { ...workbenchMessageOptions.error, id: "agent-model-save" }));
+        void updateAgentModelSettings(config.textModel, patch).catch(() =>
+            toast.error("模型设置尚未保存，请检查连接后重试。", { ...workbenchMessageOptions.error, id: "agent-model-save" }));
     };
     const efforts: ReasoningEffort[] = target?.model?.scriptId === "gemini-text" ? ["auto", "low", "medium", "high"] : ["auto", "low", "medium", "high", "xhigh"];
     const finishNumberEdit = () => {

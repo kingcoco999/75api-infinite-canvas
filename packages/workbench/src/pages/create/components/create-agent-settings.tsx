@@ -9,7 +9,7 @@ import { Switch } from "@infinite-canvas/plugin-sdk/ui/switch";
 import type { AgentModelSettings, ReasoningEffort } from "@infinite-canvas/shared/model-execution";
 import { reasoningEffortLabel } from "@workbench/components/text-settings-panel";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { findGroupModel, updateChannels, useConfigStore } from "@workbench/stores/use-config-store";
+import { findGroupModel, updateAgentModelSettings, useConfigStore } from "@workbench/stores/use-config-store";
 
 /** Agent 模式的上下文上限与自动压缩设置，保存在所选文本模型上。 */
 export function CreateAgentSettings() {
@@ -18,14 +18,8 @@ export function CreateAgentSettings() {
     const settings = target?.model?.agentSettings;
     const [draft, setDraft] = useState<string | null>(null);
     const update = (patch: Partial<AgentModelSettings>) => {
-        const current = useConfigStore.getState().config;
-        if (!target?.model || current.textModel !== config.textModel) return;
-        const name = target.model.name;
-        void updateChannels(current.channels.map((channel) => channel.id !== target.channel.id ? channel : {
-            ...channel, groups: channel.groups.map((group) => group.id !== target.group.id ? group : {
-                ...group, models: group.models.map((model) => model.name !== name ? model : { ...model, agentSettings: { ...model.agentSettings, ...patch } }),
-            }),
-        })).catch(() => toast.error("模型设置尚未保存，请检查连接后重试。", { ...workbenchMessageOptions.error, id: "create-agent-model-save" }));
+        void updateAgentModelSettings(config.textModel, patch).catch(() =>
+            toast.error("模型设置尚未保存，请检查连接后重试。", { ...workbenchMessageOptions.error, id: "create-agent-model-save" }));
     };
     const efforts: ReasoningEffort[] = target?.model?.scriptId === "gemini-text" ? ["auto", "low", "medium", "high"] : ["auto", "low", "medium", "high", "xhigh"];
     const commit = (input: HTMLInputElement) => {

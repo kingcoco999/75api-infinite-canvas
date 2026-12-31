@@ -1,4 +1,5 @@
 import { ModelExecutionError } from "@infinite-canvas/shared/model-http";
+import { StorageError } from "@infinite-canvas/shared/storage-data";
 import { getPluginErrorMessage, PluginError } from "@infinite-canvas/shared/plugins";
 
 export type SanitizeDebugOptions = {
@@ -411,13 +412,13 @@ export function formatErrorDebugReport(input: ErrorDebugReportInput, options?: S
 
 /**
  * 面向用户的命令/节点错误文案：
- * - 直接返回 ModelExecutionError 的可读错误说明；
+ * - 直接返回模型执行和存储错误的可读说明；
  * - 保留非 PLUGIN_OPERATION_FAILED 的明确 PluginError 业务文案；
  * - 对通用 PLUGIN_OPERATION_FAILED 沿 cause 链解包 ModelExecutionError 或明确 PluginError，
  *   不向用户泄露任意内部 Error 文案，兜底回退到 getPluginErrorMessage。
  */
 export function getCommandErrorMessage(error: unknown): string {
-    if (error instanceof ModelExecutionError && error.message) return error.message;
+    if ((error instanceof ModelExecutionError || error instanceof StorageError) && error.message) return error.message;
     if (error instanceof PluginError && error.code !== "PLUGIN_OPERATION_FAILED") {
         return getPluginErrorMessage(error);
     }
@@ -426,7 +427,7 @@ export function getCommandErrorMessage(error: unknown): string {
     for (let depth = 0; depth < 6 && current && typeof current === "object"; depth += 1) {
         if (seen.has(current)) break;
         seen.add(current);
-        if (current instanceof ModelExecutionError && current.message) return current.message;
+        if ((current instanceof ModelExecutionError || current instanceof StorageError) && current.message) return current.message;
         if (current instanceof PluginError && current.code !== "PLUGIN_OPERATION_FAILED") {
             return getPluginErrorMessage(current);
         }

@@ -18,6 +18,7 @@ import type { AgentModelSettings, ModelCall, ReasoningEffort } from "@infinite-c
 
 export type AiConfig = {
     agentSettings?: AgentModelSettings;
+    managedAgentSettings?: Record<string, AgentModelSettings>;
     channelMode: "remote" | "local";
     baseUrl: string;
     apiKey: string;
@@ -119,7 +120,7 @@ export function findModelGroup(channels: ModelChannel[], groupId: string) {
     }
 }
 
-export function findGroupModel(config: AiConfig, value: string) {
+function lookupGroupModel(config: AiConfig, value: string) {
     const decoded = decodeGroupModel(value);
     if (decoded) {
         const target = findModelGroup(config.channels, decoded.groupId);
@@ -127,6 +128,35 @@ export function findGroupModel(config: AiConfig, value: string) {
     }
     const matches = config.channels.flatMap((channel) => channel.groups.flatMap((group) => group.models.filter((model) => model.name === value).map((model) => ({ channel, group, model }))));
     return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function findGroupModel(config: AiConfig, value: string) {
+    const target = lookupGroupModel(config, value);
+    if (!target?.model || !config.managedAgentSettings || !window.canvas75) return target;
+    const settings = config.managedAgentSettings[encodeGroupModel(target.group.id, target.model.name)];
+    if (!settings) return target;
+    return { ...target, model: { ...target.model, agentSettings: { ...target.model.agentSettings, ...settings } } };
+}
+
+export async function updateAgentModelSettings(value: string, patch: Partial<AgentModelSettings>) {
+    const { config, updateConfig } = useConfigStore.getState();
+    const target = findGroupModel(config, value);
+    if (!target?.model || config.textModel !== value) return;
+    const { channel, group, model } = target;
+    if (window.canvas75) {
+        // Only the desktop host may write the catalog. Keep user preferences across catalog refreshes.
+        const key = encodeGroupModel(group.id, model.name);
+        updateConfig("managedAgentSettings", {
+            ...config.managedAgentSettings,
+            [key]: { ...config.managedAgentSettings?.[key], ...patch },
+        });
+        return;
+    }
+    await updateChannels(config.channels.map(c => c.id !== channel.id ? c : {
+        ...c, groups: c.groups.map(g => g.id !== group.id ? g : {
+            ...g, models: g.models.map(m => m.name !== model.name ? m : { ...m, agentSettings: { ...m.agentSettings, ...patch } }),
+        }),
+    }));
 }
 
 export function modelCapabilityOf(config: AiConfig, value: string): ModelCapability | undefined {
@@ -275,7 +305,7 @@ export function normalizeLocalProxyUrl(value: string) {
     return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
 }
 
-export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) => {
+const channelWriter = createSettingsWriter(async (value: ModelChannel[]) => {
     try {
         const saved = await channels.save(value);
         if (useConfigStore.getState().config.channels === value) {
@@ -285,6 +315,15 @@ export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) 
         throw error instanceof StorageError ? error : new StorageError("STORAGE_UNAVAILABLE");
     }
 });
+
+// The managed host commits its own changes before notifying the renderer.
+// A local save receipt must never block a managed submission or video query.
+export const channelWrites = {
+    get saving() { return !window.canvas75 && channelWriter.saving; },
+    async flush() {
+        if (!window.canvas75) await channelWriter.flush();
+    },
+};
 
 export async function loadChannelConfig() {
     const saved = await channels.load();
@@ -313,6 +352,7 @@ async function importChannelFromUrl() {
     if (!baseUrl) return;
     ["baseUrl", "baseurl", "apiKey", "apikey"].forEach((key) => params.delete(key));
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
+    if (window.canvas75) return;
     if (apiKey) toast.warning("温馨提示：您的密钥出现在了网页地址中，建议使用完后轮换密钥，避免泄漏。", { ...workbenchMessageOptions.warning, duration: 15000 });
     const current = useConfigStore.getState().config.channels;
     const existing = current.find((item) => item.baseUrl.replace(/\/+$/, "") === baseUrl);
@@ -336,9 +376,11 @@ async function importChannelFromUrl() {
 }
 
 export function updateChannels(value: ModelChannel[]) {
+    // Do not enqueue a write that the managed server must reject. Generation waits on this queue.
+    if (window.canvas75) return Promise.reject(new Error("模型通道由管理后台统一配置。"));
     value = value.map(createModelChannel);
     useConfigStore.setState((state) => ({ config: withChannels(state.config, value) }));
-    return channelWrites.save(value);
+    return channelWriter.save(value);
 }
 
 function withChannels(config: AiConfig, channels: ModelChannel[]): AiConfig {
