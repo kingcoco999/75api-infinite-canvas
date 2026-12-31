@@ -9,7 +9,19 @@ export const groupId='local-75api-models';
 const channelId='local-75api';
 export const scriptId='canvas75-video-v1';
 
-export function catalog(names){
+export function catalog(names,layout){
+    if (layout!==undefined) {
+        const scripts={text:"openai-chat-text",image:"openai-image",audio:"openai-audio",video:scriptId};
+        if (!Array.isArray(layout) || layout.length!==names.length || new Set(names).size!==names.length)
+            throw Error("INVALID_CATALOG");
+        return layout.map((item,i)=>{
+            const name=names[i];
+            if (!item || item.model!==name || typeof name!=="string" || !name || /[\r\n]|^sk-/i.test(name) ||
+                !Object.hasOwn(scripts,item.capability) || typeof item.provider!=="string" || typeof item.collection!=="string")
+                throw Error("INVALID_CATALOG");
+            return {name,capability:item.capability,scriptId:scripts[item.capability],managedProvider:item.provider,collection:item.collection};
+        });
+    }
     const priority=['happywan','seedance-2.5-flash-720p','wan-3.0-快速-1080p','minimax_h3','magi2','seedance-2.0-720p','gpt-image-2','nano-banana-pro-2k','deepseek-v4.1-flash','gemini-3.8-flash'];
     const rank=n=>priority.includes(n)?priority.indexOf(n):99;
     return [...new Set(names)].filter(n=>typeof n==='string' && n && n.length<200 && !/[\r\n]/.test(n) && !/^sk-/i.test(n))
@@ -27,11 +39,11 @@ export async function local(url,route,data,method,catalogSession) {
     if (!response.ok) throw Error('CANVAS_HTTP_'+response.status+'_'+route);
     return response.json();
 }
-export async function configure(url,base,token,names,stateDir,groupName='开发版',catalogSession) {
+export async function configure(url,base,token,names,stateDir,groupName='开发版',catalogSession,layout) {
     const clientId='canvas75-dev-setup';
     const channels=(await local(url,'/api/channels'))?.channels || [];
     const prev=channels.find(c=>c.id===channelId);
-    const models=catalog(names);
+    const models=catalog(names,layout);
     // Empty is an authoritative managed catalog when every model was disabled.
     if (!models.length && (!catalogSession || names.length)) throw Error('NO_MODELS');
     const item=await local(url,'/api/storage/scripts/state');
@@ -54,7 +66,13 @@ export async function configure(url,base,token,names,stateDir,groupName='开发�
     // Preserve user changes when the upstream catalog stays the same.
     if (prevGroup) {
         const saved=new Map(prevGroup.models.map(m=>[m.name,m]));
-        group.models=models.map(m=>saved.get(m.name) || m);
+        group.models=models.map(m=>{
+            const old=saved.get(m.name);
+            if(!old)return m;
+            if(layout===undefined)return old.managedProvider?m:old;
+            // Preserve local model preferences only while the calling protocol still matches.
+            return old.capability===m.capability ? {...old,...m,scriptId:old.scriptId||m.scriptId} : m;
+        });
     }
     const channel={id:channelId,name:catalogSession?'75API':prev?.name || '75API',baseUrl:base,
         groups:[group,...(prev?.groups || []).filter(g=>g.id!==groupId)]};

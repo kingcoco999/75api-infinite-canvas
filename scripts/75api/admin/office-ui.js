@@ -240,7 +240,7 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
             return '<td><b>'+cash(used.money)+cap("Money",cash)+'</b><small>'+used.calls+cap("Calls")+' 次 · '+used.seconds+cap("Seconds")+' 秒 · '+used.images+' 张</small>'+
                 (used.estimated||used.unknown?'<small>'+used.estimated+' 项估算 · '+used.unknown+' 项待定价</small>':'')+'</td>';
         };
-        const rows=data.rules.filter(r=>has(r.label+" "+r.id)).map(r=>'<tr><td><b>'+esc(r.label)+'</b><small>'+(r.active?"可用":"已停用")+'</small></td><td>'+
+        const rows=data.rules.filter(r=>!r.deleted&&has(r.label+" "+r.id)).map(r=>'<tr><td><b>'+esc(r.label)+'</b><small>'+(r.active?"可用":"已停用")+'</small></td><td>'+
             (data.configured?tag("团队托管"):tag("待配置","warn"))+'</td>'+usage(r,"day")+usage(r,"month")+
             '<td>'+btn("policy","设置额度",r.id)+'</td></tr>');
         const totals=data.rules.reduce((a,r)=>{
@@ -251,7 +251,7 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
             card("托管额度",rows.length?table(["成员","当前通道","今日托管 / 额度","本月托管 / 额度","操作"],rows):empty("budget","暂无匹配成员","先生成兑换码，再按成员设置额度。"))+
             '<p class="code-note">全员统一托管。总消耗包含历史个人用量和估算，历史个人用量不占用托管额度。设置金额上限后，未定价请求需先补齐单价。</p>';
     }
-    const members=()=>Object.fromEntries([...data.jobs.filter(j=>["office","local"].includes(j.origin)).map(j=>[j.owner,j.label]),...data.rules.map(r=>[r.id,r.label])]);
+    const members=()=>Object.fromEntries([...data.jobs.filter(j=>["office","local"].includes(j.origin)).map(j=>[j.owner,j.label]),...data.rules.filter(r=>!r.deleted).map(r=>[r.id,r.label])]);
     const channelPicker=value=>picker("origin",{"":"全部通道",local:"历史个人通道",office:"全部托管通道",
         ...Object.fromEntries([...data.jobs.filter(j=>j.origin==="office").map(j=>[channelId(j),channelName(j)]),...data.channels.map(c=>[c.id,c.name])])},value,"筛选通道");
     const peoplePicker=value=>picker("owner",{"":"全部成员",...members()},value,"筛选成员");
@@ -443,40 +443,29 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
     }
     let selectedChannel="", modelFilter="live", catalogType="all", bulkScope="", scopeContext="";
     let priceSource,priceIndex;
-    const categoryNames={all:"全部",text:"对话",image:"图文",video:"视频"};
+    const categoryNames={all:"全部",text:"对话",image:"图文",video:"视频",audio:"音频"};
     const checked=new Set();
     function chooseChannel(id) {
         selectedChannel=id; modelFilter="live"; catalogType="all"; bulkScope=""; checked.clear();resetList();
     }
-    // Follow the canvas model families, using the original ID without the channel suffix.
-    function categoryOf(name,rates){
-        if(/^(?:happywan|seedance|sd-2\.|muse-video|veo(?:-|$)|grok-imagine-video|wan[-\d]|minimax[_-]h3|magi2|gemini-omni|sora|kling|pixverse|视频超分)|(?:^|[-_])video(?:[-_]|$)/i.test(name))return "video";
-        if(/image|nano-banana|seedream|flux(?:-|$)|midjourney|dall-e|stable-diffusion|绘图|文生图/i.test(name))return "image";
-        if(/(?:^|[-_])(?:tts|audio|transcribe|whisper|lyria)(?:[-_]|$)/i.test(name))return "audio";
-        if(rates.some(([,r])=>r.unit==="second"))return "video";
-        if(rates.some(([,r])=>r.unit==="image"))return "image";
-        return "text";
-    }
     function catalogView(c){
-        const counts={all:0,text:0,image:0,video:0};
+        const counts={all:0,text:0,image:0,video:0,audio:0};
         const items=[];
         for(const item of c.items){
-            if(!has(item.model))continue;
+            if(!has([item.model,item.channelName,item.collection].join(" ")))continue;
             const rates=pricesFor(item),disabled=data.disabled.includes(item.model);
-            if(modelFilter==="new"&&item.added||modelFilter==="live"&&(!c.enabled||!item.added||disabled)||
+            if(modelFilter==="new"&&item.added||modelFilter==="live"&&(!item.channelEnabled||!item.added||disabled)||
                 modelFilter==="off"&&(!item.added||!disabled)||modelFilter==="unknown"&&rates.length)continue;
-            const type=categoryOf(item.name,rates);
+            const type=item.type;
             counts.all++;
             if(Object.hasOwn(counts,type))counts[type]++;
             if(catalogType==="all"||catalogType===type)items.push({...item,type,rates,disabled});
         }
-        const rank={text:0,image:1,video:2,audio:3};
-        items.sort((a,b)=>rank[a.type]-rank[b.type]||a.name.localeCompare(b.name,"zh",{numeric:true}));
+        items.sort((a,b)=>a.rank-b.rank);
         return {items,counts,scoped:catalogType!=="all"||!!modelFilter||!!$("search").value.trim()};
     }
     const activeChannel=()=>data.channels.find(c=>c.id===selectedChannel)||
-        data.channels.find(c=>c.enabled&&c.items.some(i=>i.added&&!data.disabled.includes(i.model)))||
-        data.channels.find(c=>c.enabled)||data.channels[0];
+        (data.channels.length?{id:"",name:"全部",enabled:data.channels.some(c=>c.enabled),items:data.channels.flatMap(c=>c.items)}:null);
     function priceText(rate) {
         if(!rate || rate.price==null)return "待定价";
         const label=rate.resolution?rate.resolution+" · ":"";
@@ -519,13 +508,13 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         if(!data.channels.some(channel=>channel.items.some(item=>item.added)))return "";
         const choices=[];
         if(view.scoped&&view.items.some(i=>i.added))choices.push(["view","当前结果"]);
-        choices.push(["channel","本通道"]);
-        if(data.channels.length>1)choices.push(["all","所有通道"]);
+        if(c.id)choices.push(["channel","本通道"]);
+        if(!c.id||data.channels.length>1)choices.push(["all","所有通道"]);
         const scopes=choices.map(([id,label])=>[id,label+" · "+bulkItems(id,c,view).length+" 个"]);
         const context=JSON.stringify([c.id,catalogType,modelFilter,$("search").value.trim()]);
         if(scopeContext!==context||!choices.some(([id])=>id===bulkScope))bulkScope=scopes[0][0];
         scopeContext=context;
-        const note=modelFilter==="new"?(catalogType==="all"&&!$("search").value.trim()?"添加全部后，新模型也会自动添加。":"批量添加包含当前筛选结果的全部分页。"):
+        const note=modelFilter==="new"?(c.id&&catalogType==="all"&&!$("search").value.trim()?"添加全部后，新模型也会自动添加。":"批量添加包含当前筛选结果的全部分页。"):
             "点击模型查看价格详情 · 对话价格按每百万 Token 或每次显示";
         return `<div class="catalog-bulk"><span>批量管理</span>${select("bulk-scope",scopes,bulkScope,"批量启停范围，仅限已添加模型")}
             ${btn("enableMany","全部启用",c.id,"bulk-on")}${btn("disableMany","全部停用",c.id,"bulk-off")}
@@ -543,22 +532,24 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
             variantPrice(variants).replace(" · 每百万","").replaceAll(" / 出 ","　出 ");
         const note=!rule?(variants.length?"待选组":""):rule.source==="custom"?"手动":
             rates.length>1?rates.length+" 档":rule.refPrice||rule.withVideo!=null?"含参考价":"";
-        const hint=family+" · "+name+"\n"+(detail||price)+"\n点击查看价格详情";
-        const pick=added?"":`<input type="checkbox" data-pick-model="${esc(name)}" ${checked.has(name)?"checked":""} aria-label="选择 ${esc(name)}">`;
+        const hint=[item.channelName,family,item.collection,name].filter(Boolean).join(" · ")+"\n"+(detail||price)+"\n点击查看价格详情";
+        const pick=added?"":`<input type="checkbox" data-pick-model="${esc(model)}" ${checked.has(model)?"checked":""} aria-label="选择 ${esc(model)}">`;
         const toggle=added?`<button type="button" class="model-switch" role="switch" aria-checked="${!disabled}" aria-label="启用 ${esc(name)}" title="${disabled?"启用":"停用"}此模型" data-act="office-toggle" data-id="${esc(model)}"><span></span></button>`:
-            btn("addOne","添加",name,"model-add");
-        const label=catalogType==="all"?`<span class="model-family">${family}</span>`:"";
-        return `<div class="model-cell${added&&disabled?" stopped":""}${checked.has(name)?" picked":""}">
+            btn("addOne","添加",model,"model-add");
+        const meta=[!selectedChannel&&item.channelName,!item.channelEnabled&&"通道暂停",catalogType==="all"&&family,item.collection].filter(Boolean).join(" · ");
+        const label=meta?`<span class="model-family" title="${esc(meta)}">${esc(meta)}</span>`:"";
+        return `<div class="model-cell${added&&(disabled||!item.channelEnabled)?" stopped":""}${checked.has(model)?" picked":""}">
             ${pick}<button type="button" class="model-summary" data-act="office-tariff" data-id="${esc(model)}" title="${esc(hint)}" aria-label="${esc(name)} 价格详情，${esc(price)}">
                 <span class="model-heading"><b>${esc(name)}</b>${label}</span>
                 <span class="model-money"><span>${esc(price)}</span>${note?'<em>'+esc(note)+'</em>':""}</span>
             </button>${toggle}</div>`;
     }
     function modelBlank(c){
+        if(modelFilter==="live"&&!c.enabled&&!c.id)return empty("models","所有通道已暂停","请在上方选择具体通道后恢复。");
         if(modelFilter==="live"&&!c.enabled)
             return empty("models","通道已暂停","恢复通道后，已启用的模型会重新可用。",btn("channel","启用通道",c.id,"primary"));
         if($("search").value.trim())return empty("models","没有匹配的模型","尝试其他名称，或扩大搜索范围。",modelFilter||catalogType!=="all"?btn("showAll","搜索所有状态与分类","","secondary"):btn("clearSearch","清空搜索","","secondary"));
-        const matches=c.items.filter(i=>catalogType==="all"||categoryOf(i.name,pricesFor(i))===catalogType);
+        const matches=c.items.filter(i=>catalogType==="all"||i.type===catalogType);
         if(modelFilter==="live"&&matches.length){
             const stopped=matches.filter(i=>i.added&&data.disabled.includes(i.model)).length;
             return empty("models","当前没有已启用的模型",stopped?"可以从已停用列表重新启用模型。":"添加后，模型就会显示在这里。",
@@ -568,12 +559,12 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
     }
     function models(){
         const c=activeChannel();
-        $("actions").innerHTML=c?btn("sync","同步模型与价格",c.id,"secondary","refresh")+btn("key","新增通道","","primary","add"):"";
+        $("actions").innerHTML=c?(c.id?btn("sync","同步模型与价格",c.id,"secondary","refresh"):"")+btn("key","新增通道","","primary","add"):"";
         if(!c)return card("团队通道",empty("models","接入 75API 或恐龙","填写接口地址和密钥即可获取授权模型及价格。密钥仅在管理主机上加密保存。",btn("key","新增通道","","primary","add")));
         if(c.id!==selectedChannel)chooseChannel(c.id);
-        const added=c.items.filter(item=>item.added);
-        const live=c.enabled?added.filter(item=>!data.disabled.includes(item.model)).length:0;
-        const pickerHTML=select("catalog-channel",data.channels.map(x=>[x.id,x.name+(x.enabled?"":" · 暂停")]),c.id,"选择要管理的通道");
+        const live=c.items.filter(item=>item.channelEnabled&&item.added&&!data.disabled.includes(item.model)).length;
+        const pickerHTML=select("catalog-channel",[["","全部"],...data.channels.map(x=>[x.id,x.name+(x.enabled?"":" · 暂停")])],c.id,"选择要管理的通道");
+        const organize=live?btn("organize","排序与分类","","secondary"):"";
         const activeNames=data.channels.filter(x=>x.enabled).map(x=>x.name);
         const concurrent=activeNames.length>1?`<span class="active-channels" title="${esc(activeNames.join(" / "))}">${activeNames.length} 个通道同时启用</span>`:"";
         const priced=c.priced?"价格同步于 "+when(c.priced):"价格待同步";
@@ -582,24 +573,135 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         const channel=`<section class="card provider-strip"><div class="bar">
             <div class="channel-identity">${pickerHTML}${tag(c.enabled?"运行中":"已暂停",c.enabled?"":"mute")}
                 <span>已启用 <b>${live}</b> / ${c.items.length}</span>${concurrent}</div>
-            <div class="actions"><span class="sync-stamp" title="每 6 小时自动同步">${esc(priced)}</span>${group}
-                ${btn("channelOptions","通道设置",c.id,"secondary","settings")}</div></div>
+            <div class="actions">${c.id?`<span class="sync-stamp" title="每 6 小时自动同步">${esc(priced)}</span>${group}${btn("channelOptions","通道设置",c.id,"secondary","settings")}`:""}
+                ${organize}</div></div>
             ${warning?'<p class="sync-warning">'+esc(warning)+'</p>':""}</section>`;
         const view=catalogView(c),{items,counts}=view;
-        const visibleNames=new Set(items.filter(item=>!item.added).map(item=>item.name));
+        const visibleNames=new Set(items.filter(item=>!item.added).map(item=>item.model));
         for(const name of checked)if(!visibleNames.has(name))checked.delete(name);
         const tabs=`<span class="catalog-title">模型目录</span><span class="segments catalog-tabs" role="group" aria-label="模型分类">${
             Object.entries(categoryNames).map(([id,title])=>`<button type="button" data-act="office-category" data-id="${id}" aria-pressed="${catalogType===id}">${title}<span>${counts[id]}</span></button>`).join("")
         }</span>`;
         const filter=picker("catalog-filter",{live:"已启用",off:"已停用",new:"未添加","":"全部状态",unknown:"待定价"},modelFilter,"模型状态");
-        const full=catalogType==="all"&&!$("search").value.trim()&&["","new"].includes(modelFilter);
+        const full=c.id&&catalogType==="all"&&!$("search").value.trim()&&["","new"].includes(modelFilter);
         let add="";
         if(checked.size)add=btn("addSelected","添加所选 · "+checked.size,c.id,"primary");
         else if(visibleNames.size)add=btn(full?"addAll":"addFiltered",full?"一键添加全部":"添加当前结果",c.id,"primary");
-        else if(items.length&&modelFilter!=="new"&&c.items.some(i=>!i.added&&has(i.model)&&(catalogType==="all"||categoryOf(i.name,pricesFor(i))===catalogType)))
+        else if(items.length&&modelFilter!=="new"&&c.items.some(i=>!i.added&&has([i.model,i.channelName,i.collection].join(" "))&&(catalogType==="all"||i.type===catalogType)))
             add=btn("showFilter","添加模型","new","secondary","add");
         const body=items.length?listing(items,part=>part.map(modelCell).join(""),"models"):modelBlank(c);
         return channel+card(tabs,body,'<div class="actions catalog-actions">'+filter+add+'</div>')+bulkControls(c,view);
+    }
+    function organizeModels(){
+        const version=data.layoutVersion;
+        // Use the same ordered list that all connected canvas clients receive.
+        const items=new Map(data.channels.flatMap(c=>c.items).map(i=>[i.model,i]));
+        const rows=data.enabledModels.map(model=>items.get(model)).map(i=>({...i,group:i.collection}));
+        if(!rows.length)return toast("请先启用模型");
+        const types=Object.entries(categoryNames).filter(([id])=>id!=="all");
+        const channels=[...new Set(rows.map(r=>r.channelName))].map(name=>[name,name]);
+        const initial=data.channels.find(c=>c.id===selectedChannel)?.name||"";
+        const initialType=rows.some(r=>(!initial||r.channelName===initial)&&r.type===catalogType)?catalogType:"all";
+        form("已启用模型 · 排序与分类",`
+            <div id="model-arrange">
+                <div class="arrange-help">只排列已启用的模型。拖动手柄或点箭头调整顺序，输入分组名即可创建，清空则移出分组。</div>
+                <div class="arrange-tools">
+                    <input type="search" id="arrange-query" placeholder="搜索模型或分组" aria-label="搜索模型或分组">
+                    ${select("arrange-channel",[["","全部通道"],...channels],initial,"筛选通道")}
+                    ${select("arrange-type",[["all","全部类型"],...types],initialType,"筛选类型")}
+                </div>
+                <datalist id="arrange-suggestions"></datalist>
+                <div class="arrange-grid arrange-head"><span>顺序</span><span>模型 / 通道</span><span>模型类型</span><span>画布分组</span><span>移动</span></div>
+                <div id="arrange-list"></div>
+                <div class="arrange-foot"><span id="arrange-count"></span>保存后，所有已连接的团队画布同步分类和顺序。更改类型会切换调用方式。</div>
+            </div>`,"保存并同步",async()=>{
+                const changes=rows.map(({model,override,group})=>({model,type:override,group:group.trim()}));
+                if(changes.some(r=>r.group==="全部"))throw Error("“全部”是画布的默认选项，请换一个分组名。");
+                await change({action:"modelLayout",version,rows:changes},"已保存，正在同步到在线画布");
+            });
+        const list=$("arrange-list");
+        let slots=[],dragging=null;
+        function draw(){
+            const query=$("arrange-query").value.trim().toLowerCase();
+            const channel=$("arrange-channel").value,type=$("arrange-type").value;
+            slots=[];
+            for(const [idx,row] of rows.entries()){
+                if(channel&&row.channelName!==channel || type!=="all"&&(row.override||row.autoType)!==type)continue;
+                if(![row.model,row.channelName,row.group].join(" ").toLowerCase().includes(query))continue;
+                slots.push(idx);
+            }
+            $("arrange-count").textContent="已启用 "+slots.length+" / "+rows.length;
+            list.innerHTML=slots.map((idx,pos)=>{
+                const r=rows[idx],name=esc(r.name);
+                const options=[["","自动 · "+categoryNames[r.autoType]],...types];
+                return `<div class="arrange-grid arrange-item" data-pos="${pos}">
+                    <div class="arrange-rank" draggable="true" title="拖动调整顺序"><svg viewBox="0 0 16 20" width="16" height="20" fill="currentColor" aria-hidden="true">${[4,10,16].map(y=>`<circle cx="5" cy="${y}" r="1.4"/><circle cx="11" cy="${y}" r="1.4"/>`).join("")}</svg>${pos+1}</div>
+                    <div class="arrange-name"><b title="${name}">${name}</b><small>${esc(r.channelName)}</small></div>
+                    ${select("arrange-kind-"+idx,options,r.override,esc(r.model)+" 的模型类型")}
+                    <input type="text" autocomplete="off" aria-label="${name} 的画布分组" list="arrange-suggestions" value="${esc(r.group)}" placeholder="未分组">
+                    <div class="arrange-move">${[["up","上移"],["down","下移"]].map(([dir,label],i)=>
+                        `<button type="button" data-move="${dir}" aria-label="${label} ${name}" title="${label}" ${pos===(i?slots.length-1:0)?"disabled":""}><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${i?"M3 6l5 5 5-5":"M3 10l5-5 5 5"}"/></svg></button>`).join("")}</div>
+                </div>`;
+            }).join("")||'<div class="arrange-none">没有匹配的已启用模型，请更换筛选条件。</div>';
+        }
+        // A filtered reorder only rearranges the slots belonging to the visible subset.
+        function move(from,to,button){
+            if(from===to||!rows[slots[from]]||!rows[slots[to]])return;
+            const subset=slots.map(idx=>rows[idx]);
+            subset.splice(to,0,...subset.splice(from,1));
+            slots.forEach((idx,i)=>{rows[idx]=subset[i];});
+            draw();
+            const item=list.children[slots.indexOf(rows.indexOf(subset[to]))];
+            if(!item)return;
+            item.scrollIntoView({block:"nearest"});
+            if(button)(item.querySelector('[data-move="'+button+'"]:enabled')||item.querySelector("button:enabled"))?.focus({preventScroll:true});
+        }
+        $("model-arrange").onkeydown=e=>{
+            if(e.key==="Enter"&&!e.isComposing&&e.target.tagName==="INPUT")e.preventDefault();
+        };
+        $("arrange-query").oninput=draw;
+        $("arrange-channel").onchange=$("arrange-type").onchange=draw;
+        list.onfocusin=e=>{
+            if(e.target.tagName!=="INPUT")return;
+            const names=new Set(rows.map(r=>r.group.trim()).filter(Boolean));
+            $("arrange-suggestions").innerHTML=[...names].map(name=>`<option value="${esc(name)}"></option>`).join("");
+        };
+        list.oninput=e=>{
+            const row=rows[slots[Number(e.target.closest("[data-pos]").dataset.pos)]];
+            if(e.target.tagName==="SELECT")row.override=e.target.value;
+            else row.group=e.target.value;
+        };
+        list.onclick=e=>{
+            const b=e.target.closest("[data-move]");
+            if(!b)return;
+            const pos=Number(b.closest("[data-pos]").dataset.pos);
+            move(pos,pos+(b.dataset.move==="up"?-1:1),b.dataset.move);
+        };
+        list.ondragstart=e=>{
+            if(!e.target.closest(".arrange-rank"))return e.preventDefault();
+            dragging=Number(e.target.closest("[data-pos]").dataset.pos);
+            e.dataTransfer.effectAllowed="move";
+            e.dataTransfer.setData("text/plain",String(dragging));
+        };
+        function clearDrop(){list.querySelector(".arrange-target")?.classList.remove("arrange-target");}
+        list.ondragover=e=>{
+            const item=e.target.closest("[data-pos]");
+            if(dragging===null||!item)return;
+            e.preventDefault();
+            clearDrop();
+            item.classList.toggle("arrange-after",Number(item.dataset.pos)>dragging);
+            item.classList.add("arrange-target");
+        };
+        list.ondragend=()=>{dragging=null;clearDrop();};
+        list.ondrop=e=>{
+            const item=e.target.closest("[data-pos]");
+            if(dragging===null||!item)return;
+            e.preventDefault();
+            clearDrop();
+            move(dragging,Number(item.dataset.pos));
+            dragging=null;
+        };
+        draw();
     }
     function channelOptions(c){
         const saved=c.enabled?"启用":"暂停";
@@ -632,7 +734,8 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
     }
     function inspectTariff(model) {
         const rows=pricesFor({model});
-        const c=activeChannel();
+        const c=data.channels.find(channel=>channel.items.some(item=>item.model===model));
+        if(!c)return toast("模型已移除，请刷新后重试。");
         const variants=c.items.find(item=>item.model===model)?.variants||[];
         function breakdown(r){
             if(r.unit!=="tokens")return "";
@@ -890,6 +993,7 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
     async function action(k,id){
         if(k==="reset")return go("costs");
         if(k==="range")return chooseDates();
+        if(k==="organize")return organizeModels();
         if(k==="channelOptions")return channelOptions(activeChannel());
         if(k==="clearSearch"){
             $("search").value="";$("search").dispatchEvent(new Event("input"));
@@ -950,7 +1054,8 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         if(k==="key")return channelForm(id);
         if(k==="tariff")return inspectTariff(id);
         if(k==="group"){
-            const c=activeChannel();
+            const c=data.channels.find(channel=>channel.id===id);
+            if(!c)return toast("请选择具体通道");
             if(c.groupSets?.length){
                 const fields=c.groupSets.map((set,i)=>`<label>${esc(set.example)} 等 ${set.count} 个模型
                     <select name="choice-${i}"><option value="">自动识别</option>
@@ -980,11 +1085,12 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         if(["sync","channel","toggle","addAll","addFiltered","addSelected","addOne"].includes(k)){
             const c=activeChannel();
             if(k==="addSelected"&&!checked.size)return toast("请先勾选模型");
-            const names=k==="addFiltered"?catalogView(c).items.filter(m=>!m.added).map(m=>m.name):[...checked];
+            const names=k==="addFiltered"?catalogView(c).items.filter(m=>!m.added).map(m=>m.model):[...checked];
             if(k==="addFiltered"&&!names.length)return toast("当前筛选结果中没有待添加的模型");
             const body=k==="toggle"?{action:"model",model:id,enabled:data.disabled.includes(id)}:
                 k==="sync"?{action:"sync",id}:k==="channel"?{action:k,id,enabled:!c.enabled}:
-                {action:"addModels",id:c.id,all:k==="addAll",models:k==="addOne"?[id]:names};
+                k==="addAll"?{action:"addModels",id:c.id,all:true}:
+                {action:"addListed",models:k==="addOne"?[id]:names};
             const result=await api("/office",body);
             if(k.startsWith("add")){
                 checked.clear();
@@ -1004,7 +1110,8 @@ export function officeUI({$,api,form,toast,button,tag,table,empty,card,esc,when,
         }
         if(k==="delete-rate")form("恢复自动同步","<p>"+esc(id)+" 将改用平台费率。已有账单保持不变。平台无报价时标记为待定价。</p>","恢复同步",()=>change({action:"removeRate",model:id.split("|")[0],...data.rates[id]}));
         if(k==="policy"){
-            const row=data.rules.find(r=>r.id===id);
+            const row=data.rules.find(r=>r.id===id&&!r.deleted);
+            if(!row)throw Error("该成员已不存在，请刷新列表。");
             const p=row.policy;
             form("托管额度 · "+esc(row.label),
                 ["Calls","Seconds","Money"].map((field,i)=>'<div class="pair">'+["day","month"].map((period,j)=>moneyField(period+field,(j?"每月":"每日")+["次数","视频秒数","金额（美元）"][i],p[period+field],i===2)).join("")+'</div>').join("")+

@@ -169,7 +169,7 @@ function showManagedChannel() {
     show();
     const offline=channel.profile.unavailable;
     const detail=offline?"当前无法连接管理后台。重新连接后才能提交生成任务。":
-        !channel.profile.configured?"请管理员在「设置 → 通道与价格」填写团队 API 密钥。":
+        !channel.profile.configured?"请管理员在「API配置」中填写团队密钥。":
         !channel.configured?"暂时没有可用模型，请联系管理员。":"当前可用模型 "+channel.profile.models.length+" 个。密钥、模型和额度由管理员统一配置。";
     void dialog.showMessageBox(win,{type:"info",message:"团队托管",detail});
 }
@@ -238,8 +238,13 @@ function init() {
     void updates.cleanCache().catch(() => {});
     const welcomeTitle = "AI内容制作组";
     win = new BrowserWindow({ title: welcomeTitle, icon, width: 1440, height: 910, minWidth: 900, minHeight: 630,
+        titleBarStyle: "hidden", titleBarOverlay: { height: 36, color: "#00000000", symbolColor: "#edece8" },
         show: false, backgroundColor: "#0b0b0d", webPreferences });
     const wc = win.webContents;
+    ipcMain.on("canvas75:frame-theme", (event, dark) => {
+        if (event.sender !== wc || event.senderFrame !== wc.mainFrame || typeof dark !== "boolean" || !win || win.isDestroyed()) return;
+        win.setTitleBarOverlay({ symbolColor: dark ? "#edece8" : "#393733" });
+    });
     paths.bindDownloads(wc);
     wc.session.webRequest.onBeforeSendHeaders({urls:[origin+"/*"]}, (details,done)=>{
         if(details.webContentsId===wc.id && local(details.url))details.requestHeaders["X-Canvas-Session"]=localSession;

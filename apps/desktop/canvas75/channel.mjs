@@ -29,7 +29,7 @@ export async function startChannel(state, origin, authorize, catalogSession, wor
         const active=current;
         if(!active?.office){
             res.writeHead(503,{"content-type":"application/json","cache-control":"no-store"});
-            res.end(JSON.stringify({error:{message:!office?"管理后台未连接，生成已暂停。":!profile?.configured?"请管理员在「通道与价格」设置团队密钥。":"管理员尚未启用模型。"}}));
+            res.end(JSON.stringify({error:{message:!office?"管理后台未连接，生成已暂停。":!profile?.configured?"请管理员在「API配置」中填写团队密钥。":"管理员尚未启用模型。"}}));
             return;
         }
         const check=async()=>await authorize() && active===current;
@@ -85,7 +85,8 @@ export async function startChannel(state, origin, authorize, catalogSession, wor
                         else {
                             // The catalog and its revision are committed together by connect().
                             if (fresh.revision!==profile.revision || fresh.configured!==profile.configured ||
-                                JSON.stringify(fresh.models)!==JSON.stringify(profile.models)) policyChanged?.();
+                                JSON.stringify(fresh.models)!==JSON.stringify(profile.models) ||
+                                JSON.stringify(fresh.modelLayout)!==JSON.stringify(profile.modelLayout)) policyChanged?.();
                             profile={...profile,usage:fresh.usage,policy:fresh.policy};
                         }
                     }
@@ -104,10 +105,11 @@ export async function startChannel(state, origin, authorize, catalogSession, wor
             if(options.managed!==true){lock();return;}
             if(!Array.isArray(options.models))throw Error("INVALID_CATALOG");
             const names=options.configured ? options.models : [];
+            const layout=options.configured ? options.modelLayout : undefined;
             const localToken=createHash("sha256").update(token+"|"+next.token).digest("hex");
-            const hash=createHash("sha256").update(JSON.stringify([names,localToken])).digest("hex");
+            const hash=createHash("sha256").update(JSON.stringify([names,layout,localToken])).digest("hex");
             if(catalogKey!==hash){
-                await configure(origin,"http://127.0.0.1:"+bridge+"/v1",localToken,names,state,"团队托管",catalogSession);
+                await configure(origin,"http://127.0.0.1:"+bridge+"/v1",localToken,names,state,"团队托管",catalogSession,layout);
                 if(seq!==generation)return;
                 catalogKey=hash;
             }

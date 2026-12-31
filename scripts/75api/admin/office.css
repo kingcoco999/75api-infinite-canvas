@@ -238,6 +238,36 @@
 .model-heading b,.model-money>span {min-width:0;overflow:hidden;text-overflow:ellipsis}
 .model-heading b {font-weight:600;font-size:1rem}
 .model-family {flex:none;font-size:.82rem;color:#757a76}
+.model-cell .model-family {min-width:0;max-width:47%;overflow:hidden;text-overflow:ellipsis}
+#modal:has(#model-arrange) {width:min(880px,96vw)}
+#modal:has(#model-arrange) .body>.actions {margin-top:14px}
+.arrange-help,.arrange-foot {font-size:.92rem;line-height:1.6;color:var(--sub)}
+.arrange-tools {display:grid;grid-template-columns:1fr minmax(120px,19%) minmax(115px,18%);gap:10px;margin:16px 0}
+.arrange-grid {display:grid;grid-template-columns:52px minmax(0,1fr) minmax(122px,18%) minmax(116px,20%) 60px;gap:12px;align-items:center;padding:10px 12px}
+.arrange-head {background:var(--ground);border-radius:9px;font-size:.91rem;color:var(--sub)}
+#arrange-list {max-height:45dvh;overflow:auto;overscroll-behavior:contain}
+.arrange-item {border-bottom:1px solid var(--line)}
+.arrange-item:is(:hover,:focus-within) {background:#fafbfa}
+.arrange-target {box-shadow:inset 0 2px var(--black)}
+.arrange-target.arrange-after {box-shadow:inset 0 -2px var(--black)}
+.arrange-rank,.arrange-move {display:flex;align-items:center;gap:4px}
+.arrange-rank {cursor:grab;user-select:none;color:var(--sub);font-variant-numeric:tabular-nums}
+.arrange-rank:active {cursor:grabbing}
+.arrange-rank svg {pointer-events:none}
+.arrange-name :is(b,small) {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arrange-name small {color:var(--sub);margin-top:4px}
+.arrange-name b {font-weight:600}
+.arrange-move button {display:grid;place-items:center;width:28px;height:30px;border-radius:7px}
+.arrange-move button:enabled:hover {background:#e9ecea}
+.arrange-move button:disabled {opacity:.22;cursor:default}
+.arrange-item :is(input,select) {min-width:0;font-size:.94rem;height:34px;padding-left:9px}
+.arrange-none {text-align:center;color:var(--sub);padding:32px 10px}
+.arrange-foot {margin-top:12px}
+#arrange-count {font-weight:600;margin-right:12px;color:var(--black)}
+@media(max-width:690px) {
+    .arrange-grid {grid-template-columns:36px minmax(0,1fr) 102px 110px 56px;gap:6px;padding-inline:2px}
+    .arrange-head,.arrange-grid {font-size:.9rem}
+}
 .model-money {font-size:.9rem;color:#606660;font-variant-numeric:tabular-nums}
 .model-money em {font-size:.92em;color:#476650;flex:none;font-style:normal}
 .stopped .model-heading b {color:#6f746f}

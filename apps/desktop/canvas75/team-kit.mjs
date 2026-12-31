@@ -63,7 +63,8 @@ fs.writeFileSync(join(kit,"启动管理后台.cmd"), [
 fs.writeFileSync(join(kit, "SHA256.txt"), [
     "Canvas75Setup.exe", "release.json", "发布到GitHub.cmd", "publish-github.mjs", "publisher.cer", "Canvas75/Canvas75.exe", "Canvas75/Canvas75Manager.exe",
     "apps/desktop/dist/bin/Protection.exe", "启动管理后台.cmd", "Admin/index.exe",
-    "Admin/resources/app/main.mjs", "Admin/resources/app/package.json", "scripts/75api/team.mjs", "scripts/75api/team-admin.mjs",
+    "Admin/resources/app/main.mjs", "Admin/resources/app/admin-preload.cjs", "Admin/resources/app/package.json",
+    "scripts/75api/team.mjs", "scripts/75api/team-admin.mjs", "scripts/75api/admin/index.html",
     "scripts/75api/personal-editor.mjs", "scripts/75api/admin/viewer.js", "scripts/75api/admin/admin.css", "scripts/75api/office.mjs",
     "scripts/75api/office-channels.mjs", "scripts/75api/office-meter.mjs", "scripts/75api/office-proxy.mjs", "scripts/75api/office-ledger.mjs",
     "scripts/75api/video-response.mjs", "scripts/75api/admin/admin.js", "scripts/75api/admin/office-ui.js", "scripts/75api/admin/office.css",

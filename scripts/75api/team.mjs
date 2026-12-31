@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { readPersonal, receiveEditor } from "./personal-editor.mjs";
 import { openOffice } from "./office.mjs";
 import { serialized, saveRevision, withdraw } from "./snapshot-history.mjs";
-import { loadAccount } from "./admin-account.mjs";
+import { authenticate, loadAccount } from "./admin-account.mjs";
 import { getCodes, linkedDevices, verifyCanvas } from "./canvas-codes.mjs";
 import { adminRoute, decode, audit, authFor, closeRejected, signalDashboard, jsonBody, memberId, snapshotName, trackClient } from "./team-admin.mjs";
 import { openCloud } from "./cloud-admin.mjs";
@@ -277,7 +277,13 @@ export async function startTeam({ integrated = false } = {}) {
     if (preferred && ips.some(entry => entry.address === preferred)) {
         await team.selectNetwork(preferred, false).catch(() => { team.notice = "办公网卡未能连接，请在网络设置中重新选择。"; });
     }
-    if (integrated) return { url: homeUrl, close: lifetime.close };
+    if (integrated) return {
+        url: homeUrl, close: lifetime.close,
+        // Only the integrated desktop process can access these two methods.
+        accountRevision: () => team.account?.salt,
+        signIn: (first, input) => authenticate(team, first ? "setup" : "login", input,
+            (status, body) => ({ status, body })),
+    };
     console.log("管理后台已启动：" + homeUrl + "  保持窗口打开，关闭即可停止服务。");
     console.log(team.account ? "使用管理员账号和密码登录。" : "首次使用请在本机网页设置管理员账号和密码。");
     console.log(team.address ? "办公网卡：" + team.address : "当前仅本机可用，请在后台选择办公网卡。");

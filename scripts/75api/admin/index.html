@@ -34,7 +34,10 @@
         <label>管理员账号<input autofocus name="username" autocomplete="username" required lang="en" autocapitalize="none" autocorrect="off" spellcheck="false" pattern="[A-Za-z]+" title="账号仅支持英文字母 A–Z 和 a–z" placeholder="仅限英文字母"></label>
         <label>密码<input name="password" autocomplete="current-password" required type="password" placeholder="输入登录密码"></label>
         <label id="repeat-label" hidden>确认密码<input name="confirm" autocomplete="new-password" type="password" placeholder="再次输入密码"></label>
-        <label class="check"><input type="checkbox" id="show-password">显示密码</label>
+        <div class="login-options">
+          <label class="check" id="remember-label" hidden title="仅保存在这台电脑的当前 Windows 账户中"><input type="checkbox" id="remember-login">记住账号和密码</label>
+          <label class="check"><input type="checkbox" id="show-password">显示密码</label>
+        </div>
         <button id="submit" class="primary" disabled>登录管理后台</button>
       </div>
       <p id="login-error" role="alert"></p>

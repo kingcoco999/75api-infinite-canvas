@@ -28,6 +28,7 @@ export function packageAdmin(kit) {
     }
     share("resources/app/canvas.ico");
     fs.copyFileSync(join(import.meta.dirname, "admin-window.mjs"), join(app, "main.mjs"));
+    fs.copyFileSync(join(import.meta.dirname, "admin-preload.cjs"), join(app, "admin-preload.cjs"));
     fs.writeFileSync(join(app, "package.json"), JSON.stringify({
         name: "canvas75-team", productName: "Canvas 75 管理后台", version, type: "module", main: "main.mjs",
     }));

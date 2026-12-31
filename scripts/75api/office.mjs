@@ -8,7 +8,7 @@ import { jsonBody, signalDashboard } from "./team-admin.mjs";
 import { Ledger, denied, policyFields, publicPolicy, rateFields } from "./office-ledger.mjs";
 import { officeCertificate, sealWindows, unsealWindows } from "./protect.mjs";
 import { proxyGeneration } from "./office-proxy.mjs";
-import { migrate, routing, channelChange, interval } from "./office-channels.mjs";
+import { migrate, routing, channelChange, saveModelLayout, interval } from "./office-channels.mjs";
 import { findRate, priceDefaults, publicRates } from "./office-prices.mjs";
 import { OfficeAssets } from "./office-assets.mjs";
 
@@ -74,7 +74,7 @@ export async function openOffice(home, team, fetcher = fetch) {
     // Existing per-person caps remain in force. All activations use the office key.
     const policy = m => ({ ...(config.policies[m.codeId] || policyFields({})), managed:true });
     const managed = () => true;
-    const models = () => index.catalog.filter(model => !config.disabled.includes(model));
+    const models = () => index.enabledModels;
     const service = { fetch:fetcher, get configured(){return keys.size>0;}, ledger, active, managed, models, policy,
         resolve:id=>index.resolve(id), route:model=>index.routes.get(model),
         rate:(model, resolution) => findRate(index.rates,model,resolution) };
@@ -102,12 +102,14 @@ export async function openOffice(home, team, fetcher = fetch) {
         return { grant:{ payload, publicKey, signature:sign(null,Buffer.from(payload),signer).toString("base64") } };
     }
     function profile(member) {
-        return { revision, name:member.name, reportFrom:member.redeemed, usageVersion:2, managed:managed(member), configured:keys.size>0, models:managed(member) ? models() : [],
+        const names=managed(member)?models():[];
+        return { revision, name:member.name, reportFrom:member.redeemed, usageVersion:2, managed:managed(member), configured:keys.size>0, models:names,
+            modelLayout:names.map(name=>index.layout.get(name)),
             disabled:config.disabled, rates:publicRates(Object.fromEntries(Object.entries(index.rates).filter(([k])=>index.catalog.includes(k.split("|")[0])))), policy:publicPolicy(policy(member)), usage:ledger.summary(member.codeId) };
     }
     function dashboard() {
-        return { shared:true, configured:keys.size>0, disabled:config.disabled, models:index.catalog, channels:index.channels, rates:publicRates(index.rates),
-            rules:team.codes.map(m => ({ id:m.id, label:m.label, active:m.active, policy:publicPolicy(policy({codeId:m.id})), usage:ledger.summary(m.id), combined:ledger.summary(m.id,true) })),
+        return { shared:true, configured:keys.size>0, disabled:config.disabled, models:index.catalog, enabledModels:models(), channels:index.channels, layoutVersion:index.layoutVersion, rates:publicRates(index.rates),
+            rules:team.codes.map(m => ({ id:m.id, label:m.label, active:m.active, deleted:!!m.deleted, policy:publicPolicy(policy({codeId:m.id})), usage:ledger.summary(m.id), combined:ledger.summary(m.id,true) })),
             jobs:ledger.recent() };
     }
     let updating = false;
@@ -122,6 +124,18 @@ export async function openOffice(home, team, fetcher = fetch) {
             if (["connect","sync","syncAuto","group","addModels","channel","removeChannel"].includes(body.action)) {
                 result=await channelChange(next,nextKeys,fetcher,body);
                 event=result.event;
+            } else if (body.action==="modelLayout") {
+                saveModelLayout(next,index,body);
+                event="更新画布模型排序与分类";
+            } else if (body.action==="addListed") {
+                if (!Array.isArray(body.models)||!body.models.length) throw denied(400,"请先选择要添加的模型。");
+                const remaining=new Set(body.models);
+                for(const c of index.channels){
+                    const names=c.items.filter(i=>!i.added&&remaining.delete(i.model)).map(i=>i.name);
+                    if(names.length)await channelChange(next,nextKeys,fetcher,{action:"addModels",id:c.id,models:names});
+                }
+                if(remaining.size)throw denied(409,"模型目录已变化，请刷新后重新选择。");
+                event="跨通道添加画布模型";
             } else if (body.action === "bulkModels") {
                 // A single saved policy and one notification for all affected channels.
                 const available = new Map();
@@ -143,7 +157,7 @@ export async function openOffice(home, team, fetcher = fetch) {
                 result={count};
                 event=(body.enabled?"批量启用":"批量停用")+" "+count+" 个模型 · "+[...affected].join("、");
             } else if (body.action === "policy") {
-                const code = team.codes.find(r => r.id === body.id);
+                const code = team.codes.find(r => r.id === body.id && !r.deleted);
                 if (!code) throw denied(404,"请选择成员。");
                 next.policies[code.id] = policyFields({...body,managed:true});
                 event = "更新托管额度 · " + code.label;

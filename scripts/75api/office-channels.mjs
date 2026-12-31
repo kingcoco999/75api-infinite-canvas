@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { denied } from "./office-ledger.mjs";
 import { tariff } from "./office-meter.mjs";
 import { sealWindows, unsealWindows } from "./protect.mjs";
@@ -164,6 +164,8 @@ export async function channelChange(config,keys,fetcher,body) {
     } else if(action==="channel") {
         c.enabled=!!body.enabled;
     } else if(action==="removeChannel") {
+        const removed=new Set(c.models.map(name=>alias(c,name)));
+        config.modelLayout=config.modelLayout?.filter(row=>!removed.has(row.model));
         c.enabled=false;c.archived=true;c.selected=[];c.models=[];c.prices={};c.all=false;
         c.variants={};c.groupSets=[];c.preferences={};
         delete c.secret;keys.delete(c.id);
@@ -174,13 +176,72 @@ export async function channelChange(config,keys,fetcher,body) {
         addModels:"添加团队模型",channel:c.enabled?"启用通道":"暂停通道",removeChannel:"移除通道密钥"
     })[action]+" · "+c.name};
 }
+function modelType(name,rates){
+    if(/^(?:happywan|seedance|sd-2\.|muse-video|veo(?:-|$)|grok-imagine-video|wan[-\d]|minimax[_-]h3|magi2|gemini-omni|sora|kling|pixverse|视频超分)|(?:^|[-_])video(?:[-_]|$)/i.test(name))return "video";
+    if(/image|nano-banana|seedream|flux(?:-|$)|imagen-|midjourney|dall-e|stable-diffusion|绘图|文生图/i.test(name))return "image";
+    if(/(?:^|[-_])(?:tts|audio|transcribe|whisper|lyria)(?:[-_]|$)/i.test(name))return "audio";
+    if(rates.some(r=>r.unit==="second"))return "video";
+    if(rates.some(r=>r.unit==="image"))return "image";
+    return "text";
+}
+
+// Route aliases are stable across providers. Display categories never change the billing route.
+export function saveModelLayout(config,index,body) {
+    const active=new Set(index.enabledModels);
+    if (!active.size || body.version!==index.layoutVersion || !Array.isArray(body.rows) || body.rows.length!==active.size)
+        throw denied(409,"已启用模型或排序已变化，请刷新后重新打开排序与分类。");
+    const remaining=new Set(active);
+    const layout=body.rows.map(row=>{
+        if (!remaining.delete(row?.model)) throw denied(409,"模型未启用或重复，请刷新后重新打开排序与分类。");
+        if (!["","text","image","video","audio"].includes(row.type) || typeof row.group!=="string" ||
+            /[\x00-\x1f\x7f]/.test(row.group) || /^sk-/i.test(row.group.trim()) || row.group.trim()==="全部")
+            throw denied(400,"请检查模型类型和分组名称。");
+        return {model:row.model,type:row.type,group:row.group.trim()};
+    });
+    // Only replace active slots. Restoring a paused channel/model keeps its group and position.
+    let cursor=0;
+    const saved=(config.modelLayout||[]).map(row=>active.has(row.model)?layout[cursor++]:row);
+    config.modelLayout=saved.concat(layout.slice(cursor));
+}
+
+function arrangeModels(config,channels,rates,catalog) {
+    const saved=new Map((config.modelLayout||[]).map((row,rank)=>[row.model,{...row,rank}]));
+    const prices=new Map();
+    for (const [key,rate] of Object.entries(rates)) {
+        const name=key.split("|")[0];
+        if (!prices.has(name)) prices.set(name,[]);
+        prices.get(name).push(rate);
+    }
+    const items=channels.flatMap(c=>c.items.map(i=>{
+        const row=saved.get(i.model);
+        i.channelName=c.name;
+        i.channelEnabled=c.enabled;
+        i.autoType=modelType(i.name,prices.get(i.model)||[]);
+        i.override=row?.type||"";
+        i.type=i.override||i.autoType;
+        i.collection=row?.group||"";
+        i.rank=row?.rank??saved.size;
+        return i;
+    }));
+    const families={text:0,image:1,video:2,audio:3};
+    items.sort((a,b)=>a.rank-b.rank||families[a.type]-families[b.type]||a.name.localeCompare(b.name,"zh",{numeric:true}));
+    const layout=new Map();
+    items.forEach((item,rank)=>{
+        item.rank=rank;
+        if(item.added && item.channelEnabled)layout.set(item.model,{
+            model:item.model,capability:item.type,collection:item.collection,provider:item.channelName
+        });
+    });
+    catalog.push(...layout.keys());
+    return layout;
+}
+
 export function routing(config,keys) {
     const routes=new Map(),catalog=[],rates={},channels=[];
     for (const c of config.channels) {
         if (c.archived) continue;
         const items=c.models.map(name=>{
             const model=alias(c,name), added=!!c.all||c.selected.includes(name);
-            if (added&&c.enabled) catalog.push(model);
             routes.set(model,{id:c.id,name:c.name,provider:c.provider,raw:name});
             for(const rule of c.prices[name]||[]) rates[model+(rule.resolution?"|"+rule.resolution:"")]=rule;
             return {name,model,added,variants:c.variants?.[name]||[]};
@@ -198,5 +259,9 @@ export function routing(config,keys) {
         if (!c || !keys.has(id)) return;
         return {root:providers[c.provider].root,key:keys.get(id),name:c.name,provider:c.provider,id};
     };
-    return {channels,catalog,rates,routes,resolve};
+    const layout=arrangeModels(config,channels,rates,catalog);
+    const disabled=new Set(config.disabled);
+    const enabledModels=catalog.filter(model=>!disabled.has(model));
+    const layoutVersion=createHash("sha256").update(JSON.stringify([config.modelLayout||[],enabledModels])).digest("hex");
+    return {channels,catalog,rates,routes,resolve,layout,layoutVersion,enabledModels};
 }

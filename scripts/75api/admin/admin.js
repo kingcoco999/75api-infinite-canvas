@@ -46,12 +46,12 @@ const pages = {
     fees: ["费用","团队托管与历史记录"],
     budget: ["费用","","搜索成员名称"],
     settings: ["系统设置","管理主机与团队服务"],
-    models: ["通道与价格","接入 75API 与恐龙，管理团队模型和自动同步价格","搜索模型 ID"],
+    models: ["API配置","管理 API 通道、团队模型和价格同步","搜索模型 ID"],
     updates: ["桌面版更新","v1.3.2 起从 GitHub 检查更新。下方局域网发布供旧版首次升级使用。","搜索成员或版本"],
     logs: ["操作日志","查看主机管理操作与设备共享活动","搜索操作或姓名"],
 };
-const sections = {home:"首页",team:"团队",boards:"文件",costs:"任务",fees:"费用"};
-const preferences = {settings:"主机设置", models:"通道与价格", updates:"桌面版更新", logs:"操作日志"};
+const sections = {home:"首页",team:"团队",boards:"文件",costs:"任务",fees:"费用",models:"API配置"};
+const preferences = {settings:"主机设置", updates:"桌面版更新", logs:"操作日志"};
 let state, page="home", filter="", search="", session=sessionStorage.getItem("canvas-admin") || "";
 let setup=false,lastUpdate="", disconnected=false;
 const modal=$("modal");
@@ -62,6 +62,8 @@ for(const k of ["find","settings"])document.querySelector('[data-act="'+k+'"]').
 document.querySelector(".profile .avatar").innerHTML=avatar;
 document.querySelector(".login-art .sheet-icons").innerHTML=icon("bolt")+icon("arrow");
 const toast = text => { const bar=$("toast"); bar.textContent=text;bar.hidden=false;bar.getAnimations().forEach(a=>a.cancel());bar.animate([{opacity:1},{opacity:1,offset:.88},{opacity:0}],{duration:3600}).onfinish=()=>bar.hidden=true; };
+const nativeLogin=window.adminLogin;
+let rememberedUser="",loginView=0;
 function signedOut(message=""){
     clearNodeClipboard();office.clear(true);refreshNumber++;closeMenus();disconnected=false;
     listObserver.disconnect();visibleList=undefined;resetList();
@@ -74,9 +76,14 @@ function signedOut(message=""){
     if($("viewer").open) $("viewer").close();
     $("content").replaceChildren();$("login").hidden=false;$("app").hidden=true;$("login-error").textContent=message;
     state=undefined;page="home";filter=search="";$("signin").reset();
-    $("username").textContent="";setMode(false);
+    $("username").textContent="";void showLogin(false);
 }
 function setMode(first) {
+    loginView++;
+    rememberedUser="";
+    $("remember-label").hidden=true;
+    $("remember-login").checked=false;
+    $("show-password").disabled=false;
     setup = first;
     $("credentials").hidden=false;
     $("login-heading").textContent=first?"创建管理员账号":"登录团队管理后台";
@@ -88,10 +95,39 @@ function setMode(first) {
     elements.confirm.disabled=!first;
     elements.confirm.required=first;
     elements.password.autocomplete=first?"new-password":"current-password";
+    elements.password.required=true;
     elements.password.placeholder=first?"设置登录密码":"输入登录密码";
     $("show-password").checked=false;
     elements.confirm.type=elements.password.type="password";
     elements.username.focus();
+}
+function syncSavedPassword(){
+    const fields=$("signin").elements;
+    const reuse=!setup&&!!rememberedUser&&$("remember-login").checked&&
+        fields.username.value.trim()===rememberedUser&&!fields.password.value;
+    fields.password.required=!reuse;
+    fields.password.placeholder=setup?"设置登录密码":reuse?"已保存密码，点击登录即可":"输入登录密码";
+    $("show-password").disabled=reuse;
+    if(reuse){
+        $("show-password").checked=false;
+        fields.password.type="password";
+    }
+    if(rememberedUser)$("login-help").textContent=reuse?"取消勾选即可清除本机保存的账号和密码。":"请输入你设置的管理员账号和密码。";
+    return reuse;
+}
+async function showLogin(first){
+    setMode(first);
+    if(!nativeLogin)return;
+    const view=loginView;
+    const saved=await nativeLogin.status().catch(()=>null);
+    if(view!==loginView||session||$("login").hidden||!saved?.available)return;
+    $("remember-label").hidden=false;
+    if(first||!saved.username)return;
+    const fields=$("signin").elements;
+    rememberedUser=saved.username;
+    if(!fields.username.value&&!fields.password.value)fields.username.value=rememberedUser;
+    $("remember-login").checked=true;
+    if(syncSavedPassword())$("submit").focus();
 }
 async function api(path="",body,method=body?"POST":"GET"){
     const r=await fetch("/manage"+path,{method,headers:{Authorization:"Session "+session,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,cache:"no-store",redirect:"error"});
@@ -114,8 +150,14 @@ function saveSession(result){
 async function login(auth){
     $("login-error").textContent="";
     if(setup&&auth.password!==auth.confirm)throw new Error("两次输入的密码不一致。");
-    const result=await api(setup?"/setup":"/login",auth);
+    const result=nativeLogin?await nativeLogin.login({...auth,first:setup,
+        saved:syncSavedPassword(),remember:$("remember-login").checked}):await api(setup?"/setup":"/login",auth);
+    if(result.error){
+        if(result.expired||result.conflict){$("signin").reset();await showLogin(false);}
+        throw new Error(result.error);
+    }
     saveSession(result);$("signin").reset();setMode(false);await refresh();
+    if(result.warning)toast(result.warning);
 }
 let watcher, reconnectTimer, liveBoard, refreshNumber=0;
 function reportLive(live){
@@ -327,7 +369,7 @@ function teamList(){
                 <small>${c.cloud?"云端 · "+(c.expires?new Date(c.expires).toLocaleDateString("zh-CN")+" 到期":"长期"):"局域网"}</small></td>
             <td>${esc(live?.version||m?.version||"—")}</td><td>${m?button("by-member",n+" 张",m.id):"—"}${m?.active?button("personal-device",m.personal?"自用中":"设为自用",m.id,m.personal?"personal-on":""):""}</td>
             <td>${when(c.redeemed)}${c.seen?"<small>验证 "+when(c.seen)+"</small>":""}</td>
-            <td>${button(c.active?"disable":"enable",c.active?"停用":"启用",c.id)}${c.cloud?button("cloud-edit","编辑",c.id):""}${c.bound?button("unbind","解绑",c.id,"danger"):""}${c.cloud?button("cloud-delete","删除",c.id,"danger"):""}</td></tr>`);
+            <td class="member-actions">${button(c.active?"disable":"enable",c.active?"停用":"启用",c.id)}${c.cloud?button("cloud-edit","编辑",c.id):""}${c.bound?button("unbind","解绑",c.id):""}${button("member-delete","删除",c.id,"danger")}</td></tr>`);
     }
     const picker=select("filter",[["","全部状态"],...(selected?[[selected.id,selected.label]]:[]),...Object.entries(status)],filter,"授权状态");
     return card("成员列表 · "+rows.length,rows.length?table(["成员 / 设备","状态","激活码","版本","共享画布","激活时间","操作"],rows):
@@ -471,7 +513,9 @@ async function action(k,id){
         <label>确认新密码<input name="confirm" autocomplete="new-password" type="password" required></label>
         <p>保存后，其他已登录的后台页面需要重新登录。</p>`,"保存修改",async data=>{
             if(data.get("password")!==data.get("confirm"))throw new Error("两次输入的密码不一致。");
-            saveSession(await api("/account",Object.fromEntries(data)));toast("管理员账号已更新");
+            saveSession(await api("/account",Object.fromEntries(data)));
+            const cleared=await nativeLogin?.forget().catch(()=>null);
+            toast(nativeLogin&&!cleared?.ok?"管理员账号已更新，旧密码已失效，但本机保存记录未能清除。":"管理员账号已更新");
         });
     if(k==="network")network();
     if(k==="close")modal.close();
@@ -494,9 +538,23 @@ async function action(k,id){
         const source=modal.querySelector('[name="source"]');
         if(source){source.onchange=()=>{$("cloud-fields").hidden=source.value!=="cloud";};source.onchange();}
     }
-    if(k==="cloud-delete"){
+    if(k==="member-delete"){
         const row=state.codes.find(c=>c.id===id);
-        form("删除云端授权","<p>永久撤销「"+esc(row.label)+"」的激活码，设备下次成功验证时停用。此操作不可恢复，已保存作品不受影响。</p>","永久删除",async()=>{await api("/codes",{action:"delete",id});toast("已删除云端授权");});
+        if(!row){toast("该成员已不在列表中");return;}
+        const expected={label:row.label,device:row.device||"",redeemed:row.redeemed??null};
+        const device=row.device?"设备码 "+row.device.toUpperCase():"未绑定设备";
+        const scope=row.cloud?"云端":"局域网";
+        const effect=row.bound?"关联设备下次验证时将无法继续使用此授权。":"这枚激活码将无法再兑换。";
+        form("删除成员",`<div class="member-identity"><b>${esc(row.label)}</b>
+            <small>${scope}授权 · ${esc(device)} · 激活码尾号 ${esc(row.suffix)}</small></div>
+            <p>删除后将永久撤销该成员的${scope}激活码。${effect}</p>
+            <p>保留已有画布、素材和历史费用记录。删除后如需重新加入，须使用新激活码。</p>`,
+            "确认删除",async()=>{
+                await api("/codes",{action:"delete",id,expected});
+                if(filter===id){filter="";resetList();}
+                toast("已删除成员并撤销激活码");
+            });
+        modal.querySelector("button.primary").classList.add("delete-member");
     }
     if(k==="copy-code"){
         const {value}=await api("/codes",{action:"copy",id});
@@ -547,6 +605,27 @@ function filterUsername(event){
 }
 document.addEventListener("input",filterUsername);
 document.addEventListener("compositionend",filterUsername);
+function onLoginInput(event){
+    if(event.target.form===$("signin")&&!event.isComposing)syncSavedPassword();
+}
+document.addEventListener("input",onLoginInput);
+document.addEventListener("compositionend",onLoginInput);
+$("remember-login").onchange=async event=>{
+    const box=event.target;
+    if(!nativeLogin||box.checked||!rememberedUser)return;
+    box.disabled=$("submit").disabled=true;
+    const result=await nativeLogin.forget().catch(()=>null);
+    if(result?.ok){
+        rememberedUser="";
+        $("login-help").textContent="已清除本机保存的账号和密码。";
+        $("signin").elements.password.focus();
+    }else{
+        box.checked=true;
+        $("login-error").textContent="未能清除保存的信息，请重试。";
+    }
+    syncSavedPassword();
+    box.disabled=$("submit").disabled=false;
+};
 $("show-password").onchange=e=>{
     const type=e.target.checked?"text":"password";
     $("signin").elements.password.type=$("signin").elements.confirm.type=type;
@@ -554,13 +633,15 @@ $("show-password").onchange=e=>{
 $("signin").onsubmit=e=>{
     e.preventDefault();
     if($("submit").disabled)return;
-    $("submit").disabled=true;
-    void attempt(()=>login(Object.fromEntries(new FormData(e.target)))).finally(()=>{$("submit").disabled=false;});
+    $("remember-login").disabled=$("submit").disabled=true;
+    void attempt(()=>login(Object.fromEntries(new FormData(e.target)))).finally(()=>{
+        $("remember-login").disabled=$("submit").disabled=false;
+    });
 };
 if(location.hash)history.replaceState(null,"","/");
 void attempt(async()=>{
     const auth=await api("/auth");
     if(auth.authenticated&&session){await refresh();return;}
     sessionStorage.removeItem("canvas-admin");session="";
-    setMode(auth.setup);
+    await showLogin(auth.setup);
 });

@@ -28,12 +28,14 @@ export function listCodes(team) {
 // new machine access to the previous machine's files.
 export function linkedDevices(team, withArchive = false) {
     return (team.codes ?? []).flatMap(row => {
+        if (row.deleted && !withArchive) return [];
         const devices = new Set(withArchive ? row.previousDevices : []);
         if (row.device) devices.add(row.device);
         return [...devices].map(device => ({
             name: row.label, device: device.slice(0, 32), codeId: row.id,
             key: digest("canvas75-share:" + row.id + ":" + device).slice(0, 32),
-            active: row.active && (!row.expires || row.expires>Date.now()) && device === row.device, removed: device !== row.device,
+            active: !row.deleted && row.active && (!row.expires || row.expires>Date.now()) && device === row.device,
+            removed: !!row.deleted || device !== row.device,
             version: row.version || "", redeemed: row.redeemed,
         }));
     });
@@ -91,7 +93,7 @@ async function cloudAction(team,item,action,label,expires,send) {
     finally{team.cloudChanging=false;}
 }
 
-export async function manageCodes(team, { action, id, label, cloud, expires }, send) {
+export async function manageCodes(team, { action, id, label, cloud, expires, expected }, send) {
     if(action==="sync"){
         try{await syncCloud(team);return send(200,{ok:true});}
         catch{return send(503,{message:"暂时无法连接云端授权服务。"});}
@@ -108,13 +110,22 @@ export async function manageCodes(team, { action, id, label, cloud, expires }, s
     if (i < 0) return send(404);
     const item = { ...rows[i] };
     if(item.deleted)return send(404);
+    if(action==="delete" && expected && (expected.label!==item.label ||
+        expected.device!==(item.device?.slice(0,8) || "") || expected.redeemed!==(item.redeemed ?? null)))
+        return send(409,{message:"成员信息或绑定设备已变化，请刷新后重新确认。"});
     if (action === "copy" && item.active) {
         team.audit("管理员", "获取画布激活码 · " + item.label);
         return send(200, { value: (team.address ? team.address + "/" : "") + item.code });
     }
     if(item.cloud)return cloudAction(team,item,action,label,expires,send);
-    if (action === "unbind") {
+    if (action === "unbind" || action === "delete") {
         if (item.device) item.previousDevices = [...new Set([...(item.previousDevices || []), item.device])];
+        if (action === "delete") {
+            // Keep the owner IDs for historical snapshots and usage, never the redeemable code.
+            rows[i] = { id:item.id, label:item.label, issued:item.issued, active:false,
+                code:"deleted", deleted:true, previousDevices:item.previousDevices || [] };
+            return await save(team, rows, "管理员", "删除局域网成员 · " + item.label, send);
+        }
         delete item.device;
         delete item.redeemed;
         delete item.version;
@@ -133,7 +144,7 @@ export async function verifyCanvas(team, input, send) {
     if (action === "check") {
         if (input.cloud && team.codes.some(r=>r.cloud && r.id===id && r.device!==device))
             await syncCloud(team).catch(()=>{});
-        const record = team.codes.find(r => r.id === id);
+        const record = team.codes.find(r => r.id === id && !r.deleted);
         if (!record || !record.active || record.device !== device || !!record.cloud!==!!input.cloud || (record.expires && record.expires<=Date.now())) return send(403);
         const result = { valid: true, ...team.office?.grant(record,input) };
         if (!team.cloudChanging && !team.writingCodes && typeof version === "string" && /^[a-z0-9.+-]+$/i.test(version) && record.version !== version) {
@@ -145,7 +156,7 @@ export async function verifyCanvas(team, input, send) {
     if (action !== "claim" || !hashPattern.test(proof)) return send(400);
     const rows = [...team.codes];
     if(team.cloudChanging)return send(409);
-    const i = rows.findIndex(r => !r.cloud && digest("canvas75-redeem:" + r.code) === proof);
+    const i = rows.findIndex(r => !r.cloud && !r.deleted && digest("canvas75-redeem:" + r.code) === proof);
     if (i < 0) return send(401);
     const rec = rows[i];
     if (!rec.active) return send(403);

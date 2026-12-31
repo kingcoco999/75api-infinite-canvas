@@ -1,5 +1,6 @@
-import { app, BrowserWindow, dialog, Menu } from "electron";
-import { mkdirSync } from "node:fs";
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage } from "electron";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { startTeam } from "../../../scripts/75api/team.mjs";
 
@@ -11,6 +12,65 @@ app.setPath("sessionData", profile);
 app.setAppUserModelId("Canvas75.TeamAdmin");
 const title = "Canvas 75 管理后台 · v" + app.getVersion();
 let window, service, opening, shutdown, finished = false;
+
+const rememberedFile = join(profile, "remembered-account.bin");
+function forgetLogin() {
+    try { unlinkSync(rememberedFile); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+}
+function storedLogin() {
+    if (!safeStorage.isEncryptionAvailable()) return;
+    let data;
+    try { data = JSON.parse(safeStorage.decryptString(readFileSync(rememberedFile))); }
+    catch { return; }
+    if (!data?.revision || data.revision !== service.accountRevision()) {
+        forgetLogin();
+        return;
+    }
+    if (typeof data.username === "string" && typeof data.password === "string") return data;
+}
+function rememberLogin(username, password) {
+    if (!safeStorage.isEncryptionAvailable()) throw Error("No protected storage");
+    const encrypted = safeStorage.encryptString(JSON.stringify({ username, password, revision:service.accountRevision() }));
+    const temp = rememberedFile + "." + randomUUID();
+    writeFileSync(temp, encrypted, { flag:"wx", mode:0o600 });
+    try { renameSync(temp, rememberedFile); }
+    catch (error) { try { unlinkSync(temp); } catch {} throw error; }
+}
+function bindLogin(page) {
+    let submitting = false;
+    ipcMain.handle("admin:credentials", async (event, action, fields) => {
+        if (shutdown || page.isDestroyed() || event.sender !== page || event.senderFrame !== page.mainFrame ||
+            page.getURL() !== service.url) return { error:"登录窗口已失效，请重新打开管理后台。" };
+        if (submitting) return { error:"正在登录，请稍候。" };
+        try {
+            if (action === "status") return { available:safeStorage.isEncryptionAvailable(), username:storedLogin()?.username };
+            if (action === "forget") { forgetLogin(); return { ok:true }; }
+            if (action !== "login" || typeof fields?.username !== "string") return { error:"无效的登录请求。" };
+            submitting = true;
+            const username = fields.username.trim();
+            const first = fields.first === true;
+            const useSaved = !first && fields.saved === true && fields.remember === true && !fields.password;
+            const saved = useSaved ? storedLogin() : undefined;
+            if (useSaved && saved?.username !== username) return { expired:true, error:"已保存的密码失效，请重新输入。" };
+            const password = useSaved ? saved.password : fields.password;
+            const { status, body } = await service.signIn(first, {username, password, confirm:fields.confirm});
+            if (status !== 200) {
+                if (useSaved && status === 401) forgetLogin();
+                return { error:body.error || "登录失败，请重试。", expired:useSaved && status === 401, conflict:first && status === 409 };
+            }
+            try {
+                if (!fields.remember) forgetLogin();
+                else if (!useSaved) rememberLogin(username, password);
+            } catch {
+                return { session:body.session, warning:"登录成功，未能更新本机保存的账号和密码。" };
+            }
+            return { session:body.session };
+        } catch {
+            return { error:action === "login" ? "无法完成登录，请重新输入或检查本机存储。" : "无法更新本机保存的账号和密码。" };
+        } finally { submitting = false; }
+    });
+}
 
 function show() {
     if (!window || window.isDestroyed() || shutdown) return;
@@ -45,10 +105,12 @@ async function open() {
         icon: join(import.meta.dirname, "canvas.ico"),
         webPreferences: {
             contextIsolation: true, sandbox: true, nodeIntegration: false,
+            preload: join(import.meta.dirname, "admin-preload.cjs"),
             webviewTag: false, partition: "canvas75-admin",
         },
     });
     const page = window.webContents;
+    bindLogin(page);
     page.setWindowOpenHandler(() => ({ action: "deny" }));
     page.on("will-navigate", (event, url) => { if (url !== service.url) event.preventDefault(); });
     page.on("will-redirect", event => event.preventDefault());

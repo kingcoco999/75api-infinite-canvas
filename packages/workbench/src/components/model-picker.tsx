@@ -36,8 +36,15 @@ export function ModelPicker({ id, config, value, onChange, capability, className
     const [topGradientOpacity, setTopGradientOpacity] = useState(0);
     const [bottomGradientOpacity, setBottomGradientOpacity] = useState(0);
     const options = useMemo(() => Array.from(new Set([...(!window.canvas75 && config.channelMode === "local" && !capability ? [value] : []), ...selectableModelsByCapability(config, capability)].filter((model): model is string => Boolean(model)))), [capability, config, value]);
-    const keyword = search.toLowerCase();
-    const visibleOptions = useMemo(() => keyword ? options.filter((model) => `${modelOptionName(model)} ${modelProviderLabel(config, model)}`.toLowerCase().includes(keyword)) : options, [config, keyword, options]);
+    const [collection, setCollection] = useState("");
+    const groups = useMemo(() => new Map(options.map(key => [key, findGroupModel(config, key)?.model?.collection || ""])), [config, options]);
+    const tabs = useMemo(() => Array.from(new Set(groups.values())).filter(Boolean), [groups]);
+    const currentGroup = tabs.includes(collection) ? collection : "";
+    const keyword = search.trim().toLowerCase();
+    const visibleOptions = useMemo(() => options.filter(model =>
+        (!currentGroup || groups.get(model) === currentGroup) &&
+        (!keyword || `${modelOptionName(model)} ${modelProviderLabel(config, model)}`.toLowerCase().includes(keyword))
+    ), [config, keyword, options, groups, currentGroup]);
     const current = value || "";
     const selected = current && options.includes(current) ? current : "";
     const pickerPlaceholder = placeholder || "选择模型";
@@ -84,6 +91,7 @@ export function ModelPicker({ id, config, value, onChange, capability, className
                 if (nextOpen) {
                     window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
                     setSearch("");
+                    setCollection("");
                     setActiveIndex(Math.max(options.indexOf(current), 0));
                     const rect = triggerRef.current?.getBoundingClientRect();
                     if (rect) {
@@ -152,13 +160,29 @@ export function ModelPicker({ id, config, value, onChange, capability, className
                                 choose(visibleOptions[activeIndex]);
                             }
                         }}
-                        aria-label="搜索模型或渠道"
-                        placeholder="搜索模型或渠道"
+                        aria-label="搜索模型、通道或分组"
+                        placeholder={tabs.length ? "搜索模型、通道或分组" : "搜索模型或渠道"}
                         className="h-8 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
                     />
                 </div>
+                {tabs.length > 0 && (
+                    <div role="group" aria-label="模型分组" className="thin-scrollbar flex gap-1 overflow-x-auto border-b border-border/60 p-1.5">
+                        {["", ...tabs].map(tab => (
+                            <button key={tab} type="button" aria-pressed={currentGroup === tab} title={tab || "全部模型"}
+                                className="max-w-full shrink-0 truncate rounded-md px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:font-medium aria-pressed:text-accent-foreground"
+                                onClick={() => {
+                                    setCollection(tab);
+                                    setActiveIndex(0);
+                                    if (list.current) list.current.scrollTop = 0;
+                                    searchInput.current?.focus();
+                                }}>
+                                {tab || "全部"}
+                            </button>
+                        ))}
+                    </div>
+                )}
                 <div className="relative">
-                    <div ref={list} role="listbox" aria-label="模型列表" onScroll={syncScrollGradients} className="thin-scrollbar max-h-[min(18rem,calc(var(--radix-popover-content-available-height)_-_3rem))] overflow-y-auto overscroll-contain p-1">
+                    <div ref={list} role="listbox" aria-label="模型列表" onScroll={syncScrollGradients} className={cn("thin-scrollbar overflow-y-auto overscroll-contain p-1", tabs.length ? "max-h-[min(16rem,calc(var(--radix-popover-content-available-height)_-_6rem))]" : "max-h-[min(18rem,calc(var(--radix-popover-content-available-height)_-_3rem))]")}>
                         {visibleOptions.map((model, index) => {
                             const highlighted = index === activeIndex;
                             const isSelected = model === current;
@@ -203,5 +227,6 @@ function emptyModelLabel(config: AiConfig, capability?: ModelCapability) {
 
 function modelProviderLabel(config: AiConfig, model: string) {
     const found = findGroupModel(config, model);
+    if (found?.model?.managedProvider) return [found.model.managedProvider, found.model.collection].filter(Boolean).join(" · ");
     return found ? `${found.channel.name}-${found.group.name}` : "";
 }
