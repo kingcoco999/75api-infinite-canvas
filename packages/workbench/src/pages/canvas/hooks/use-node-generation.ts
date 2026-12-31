@@ -55,7 +55,8 @@ function generationErrorMessage(error: unknown) {
 }
 
 function applyGeneratedVideo(item: CanvasNodeData, video: UploadedFile, extra: CanvasNodeData["metadata"] = {}): CanvasNodeData {
-    const videoSize = fitNodeSize(video.width || item.width, video.height || item.height, VIDEO_NODE_MAX_WIDTH, VIDEO_NODE_MAX_HEIGHT);
+    const bounds = item.metadata?.studioScene ? item : { width: VIDEO_NODE_MAX_WIDTH, height: VIDEO_NODE_MAX_HEIGHT };
+    const videoSize = fitNodeSize(video.width || item.width, video.height || item.height, bounds.width, bounds.height, Boolean(item.metadata?.studioScene));
     return {
         ...item,
         width: videoSize.width,

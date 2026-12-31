@@ -1,6 +1,7 @@
-import type { ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
+import type { CanvasSnapshot, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
+import { referenceWidth, videoGrid } from "./canvas-node-size";
 
 export function selectedMedia(nodes: readonly ReadonlyCanvasNode[], ids: ReadonlySet<string>) {
     return nodes.filter(node => ids.has(node.id) && (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video));
@@ -18,6 +19,58 @@ function readingOrder(nodes: ReadonlyCanvasNode[]) {
         start = end;
     }
     return ordered;
+}
+
+function videoReferences(snapshot: CanvasSnapshot, ids: ReadonlySet<string>) {
+    const { nodes, connections } = snapshot;
+    const videos = nodes.filter(n => ids.has(n.id) && n.type === CanvasNodeType.Video);
+    const moving = new Set(videos.map(n => n.id));
+    const linked = new Set(connections.filter(c => moving.has(c.toNodeId)).map(c => c.fromNodeId));
+    const images = nodes.filter(n => n.type === CanvasNodeType.Image && linked.has(n.id));
+    const unit = referenceWidth(images);
+    return { videos, images, moving, unit };
+}
+
+export function canEnlargeVideoFrames(snapshot: CanvasSnapshot, ids: ReadonlySet<string>) {
+    const { videos, unit } = videoReferences(snapshot, ids);
+    return videos.some(video => video.width < unit);
+}
+
+export function enlargeVideoFrames(snapshot: CanvasSnapshot, ids: ReadonlySet<string>): CanvasDocumentOp[] {
+    const { nodes } = snapshot;
+    const { videos: selection, images, moving, unit } = videoReferences(snapshot, ids);
+    if (selection.every(video => video.width >= unit)) return [];
+    const videos = readingOrder(selection);
+    const frames = videos.map(n => {
+        const width = Math.max(unit, n.width);
+        return { width, height: width * n.height / n.width };
+    });
+    const imageHeight = images.length ? Math.max(...images.map(n => n.position.y + n.height)) - Math.min(...images.map(n => n.position.y)) : 0;
+    const grid = videoGrid(frames, unit, imageHeight);
+    const top = Math.min(...videos.map(n => n.position.y));
+    const initialLeft = Math.min(...videos.map(n => n.position.x));
+    let left = initialLeft;
+    for (const image of images) {
+        const right = image.position.x + image.width;
+        if (right <= initialLeft) left = Math.max(left, right + unit);
+    }
+    // Leave unselected nodes in place, even when a wider row needs more room.
+    const width = Math.max(...grid.boxes.map(b => b.x + b.width));
+    const obstacles = nodes.filter(n => !moving.has(n.id) && n.type !== CanvasNodeType.Group &&
+        n.position.y < top + grid.height && n.position.y + n.height > top).sort((a, b) => a.position.x - b.position.x);
+    for (const node of obstacles) {
+        if (node.position.x >= left + width) break;
+        if (node.position.x + node.width > left) left = node.position.x + node.width + unit * .25;
+    }
+    const ops: CanvasDocumentOp[] = videos.map((node, i) => {
+        const box = grid.boxes[i];
+        return { type: "update_node", id: node.id, metadata: { studioScene: true },
+            patch: { width: box.width, height: box.height, position: { x: left + box.x, y: top + box.y } } };
+    });
+    for (const groupId of new Set(videos.map(n => n.metadata?.groupId))) {
+        if (groupId) ops.push({ type: "set_group_members", groupId, nodeIds: nodes.filter(n => n.metadata?.groupId === groupId).map(n => n.id) });
+    }
+    return ops;
 }
 
 export function arrangeMedia(nodes: readonly ReadonlyCanvasNode[], ids: ReadonlySet<string>, columns: number): CanvasDocumentOp[] {

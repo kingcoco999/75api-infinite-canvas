@@ -75,7 +75,7 @@ function updateRecovered(node: CanvasNodeData, binding: Binding, patch: CanvasNo
         } else if (texts) metadata.primaryTextId = primary.id;
     }
     if (patch.status === "success" && (!binding.slotId || primary?.id === binding.slotId) && patch.naturalWidth && patch.naturalHeight && !meta.freeResize && (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video)) {
-        const size = fitNodeSize(patch.naturalWidth, patch.naturalHeight, node.width, node.height);
+        const size = fitNodeSize(patch.naturalWidth, patch.naturalHeight, node.width, node.height, node.type === CanvasNodeType.Video && Boolean(meta.studioScene));
         return { ...node, ...size, position: { x: node.position.x + (node.width - size.width) / 2, y: node.position.y + (node.height - size.height) / 2 }, metadata };
     }
     return { ...node, metadata };

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useRef, type CSSProperties, type ReactNode } from "react";
 import { ArchiveRestore, CirclePause, Clapperboard, Download, Film, FolderOpen, Images, ListChecks, LoaderCircle, Plus, RefreshCw, Upload, Video } from "lucide-react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { toast } from "sonner";
@@ -6,6 +6,7 @@ import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { encodeGroupModel, useEffectiveConfig } from "@workbench/stores/use-config-store";
 import { costText, errorText, estimate, orderedMedia, refreshProfile, studio, useStudio, type LocalTask, type StudioProject, type StudioTab, type TeamAsset } from "@workbench/lib/canvas/studio";
 import { parseShots } from "@workbench/lib/canvas/studio-script";
+import { scanStudioFolder, type FolderPicture, type StudioFolder } from "@workbench/lib/canvas/studio-folder";
 import { assetFile, insertScenes, matchScenes, publishNode } from "@workbench/lib/canvas/studio-scenes";
 import { planBatch, downloadNumbered } from "@workbench/lib/canvas/studio-batch";
 import { CanvasDialog } from "./canvas-dialog";
@@ -82,10 +83,25 @@ export function StudioButton({style}:{style?:CSSProperties}) {
                 {profile?.managed&&!profile.unavailable&&!profile.configured?<div className="studio-msg">团队密钥尚未配置，请联系管理员。</div>:null}
                 {profile?.legacy&&!profile.unavailable?<div className="studio-msg">正在连接旧版管理后台。请管理员启动新版后台后重新连接，以使用独立运行、托管额度和团队素材。<button onClick={()=>void studio("sync").catch(notify)}>重连</button></div>:null}
                 {tab==="backup"?<Backups project={project}/>:tab==="tasks"?<Tasks project={project}/>:tab==="library"?<Library project={project}/>:
-                    !project?<Empty>打开一张画布后即可使用分镜导入和批量制作。</Empty>:tab==="story"?<Story project={project}/>:tab==="batch"?<Batch project={project}/>:null}
+                    !project?<Empty>打开一张画布后即可使用分镜导入和批量制作。</Empty>:tab==="story"?<Story key={project.session.projectId} project={project}/>:tab==="batch"?<Batch project={project}/>:null}
             </div>
         </CanvasDialog>
     </>;
+}
+
+function PictureTile({picture,selected,onToggle}:{picture:FolderPicture;selected:boolean;onToggle:()=>void}){
+    const [url,setUrl]=useState("");
+    const [broken,setBroken]=useState(false);
+    useEffect(()=>{
+        const src=URL.createObjectURL(picture.file);
+        setUrl(src);setBroken(false);
+        return ()=>URL.revokeObjectURL(src);
+    },[picture.file]);
+    return <label title={picture.path} className="folder-picture">
+        <input type="checkbox" checked={selected} onChange={onToggle}/>
+        {broken?<small>无法预览</small>:url?<img loading="lazy" src={url} alt="" onError={()=>setBroken(true)}/>:null}
+        <span className="truncate">{picture.name}</span>
+    </label>;
 }
 
 function Story({project}:{project:StudioProject}){
@@ -93,36 +109,99 @@ function Story({project}:{project:StudioProject}){
     const {assets,loading,error}=useLibrary();
     const {busy,note,action}=useAction();
     const [source,setSource]=useState("");
+    const [folder,setFolder]=useState<StudioFolder>();
+    const [hidden,setHidden]=useState(new Set<string>());
+    const [activeDoc,setActiveDoc]=useState("");
+    const [showImages,setShowImages]=useState(false);
+    const folderInput=useRef<HTMLInputElement>(null);
+    const currentDoc=folder?.scripts.find(d=>d.path===activeDoc);
+    const pictures=useMemo(()=>folder?.images.filter(i=>!hidden.has(i.id))??[],[folder,hidden]);
+    const loadFolder=async(files:File[])=>{
+        const scanned=await scanStudioFolder(files,project.session.signal);
+        if(!scanned.scripts.length&&!scanned.images.length)throw Error(scanned.warnings.join("、")||"没有找到支持的图片或 MD、TXT、Word 文档。");
+        setHidden(new Set());setFolder(scanned);
+        setActiveDoc(scanned.scripts[0]?.path||"");
+        setShowImages(!scanned.scripts.length);
+    };
     const [split,setSplit]=useState<"headings"|"paragraphs"|"lines">("headings");
     const [model,setModel]=useState(config.videoModel);
     const [match,setMatch]=useState(true);
     const [library,setLibrary]=useState(true);
     const profile=useStudio(s=>s.profile);
-    const plans=matchScenes(parseShots(source,split),project.session.getSnapshot().nodes,library?assets:[],match);
+    const nodes=project.session.getSnapshot().nodes;
+    const plans=useMemo(()=>{
+        const scripts=folder?.scripts.filter(d=>d.selected)??[];
+        const shots=[...parseShots(source,split),...scripts.flatMap(d=>parseShots(d.text,split).map(shot=>({...shot,documentPath:d.path})))];
+        return matchScenes(shots,nodes,library?assets:[],match,pictures);
+    },[source,split,folder,nodes,library,assets,match,pictures]);
     const models=config.channels.flatMap(channel=>channel.groups.flatMap(g=>g.models.filter(m=>m.capability==="video").map(m=>({id:encodeGroupModel(g.id,m.name),name:m.name}))));
     const insert=async()=>{
-        const ids=await insertScenes(project,plans,model);
+        const ids=await insertScenes(project,plans,model,[],pictures,config.videoSize);
+        if(!plans.length){
+            if(!ids.length)return "所选图片已在画布中，无需重复导入。";
+            close();toast.success("已添加 "+ids.length+" 张图片。");return;
+        }
         useStudio.setState({ids,tab:"batch"});
         toast.success("已创建 "+ids.length+" 个视频节点，尚未提交生成。");
     };
     const extras=new Set(plans.flatMap(s=>s.refs.flatMap(ref=>ref.shared?[ref.shared.id]:[])));
     return <>
+        <section className="studio-folder">
+            <div className="studio-tools">
+                <input hidden type="file" multiple ref={el=>{folderInput.current=el;el?.setAttribute("webkitdirectory","");}}
+                    onChange={e=>{
+                        const files=Array.from(e.currentTarget.files??[]);
+                        e.currentTarget.value="";
+                        if(files.length)void action(()=>loadFolder(files));
+                    }}/>
+                <Button variant="outline" size="sm" disabled={busy} onClick={()=>folderInput.current?.click()}>
+                    <FolderOpen className="size-4"/>{folder?"更换文件夹":"上传文件夹"}
+                </Button>
+                {folder?<><div className="grow min-w-0"><b>{folder.name}</b>
+                    <small>已选 {pictures.length} / {folder.images.length} 张图片 · {folder.scripts.filter(d=>d.selected).length} / {folder.scripts.length} 份文稿{folder.skipped?" · 已跳过 "+folder.skipped+" 个其他文件":""}</small>
+                </div>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={()=>{setFolder(undefined);setActiveDoc("");setHidden(new Set());}}>移除文件夹</Button></>:
+                    <small className="grow">自动识别子文件夹中的图片和 MD、TXT、Word 文稿，确认后再放入画布。</small>}
+            </div>
+            {folder?.warnings.length?<details><summary>有 {folder.warnings.length} 个文件无法读取</summary>
+                {folder.warnings.map(message=><small key={message}>{message}</small>)}</details>:null}
+            {folder?.images.length?<><div className="studio-tools">
+                <button type="button" aria-expanded={showImages} onClick={()=>setShowImages(!showImages)}><Images className="size-4"/>{showImages?"收起图片":"查看图片"} · {pictures.length}</button>
+                <button type="button" disabled={busy} onClick={()=>setHidden(hidden.size?new Set():new Set(folder.images.map(i=>i.id)))}>{hidden.size?"全选图片":"取消全选图片"}</button>
+            </div>
+            {showImages?<fieldset className="folder-images" disabled={busy}>{folder.images.map(p=><PictureTile key={p.id} picture={p} selected={!hidden.has(p.id)} onToggle={()=>{
+                const next=new Set(hidden);if(!next.delete(p.id))next.add(p.id);setHidden(next);
+            }}/>)}</fieldset>:null}</>:null}
+            {folder?.scripts.length?<div className="folder-docs">
+                {folder.scripts.map(d=><div key={d.path} className="folder-doc" data-active={d===currentDoc}>
+                    <input type="checkbox" aria-label={"导入 "+d.path} checked={d.selected} disabled={busy}
+                        onChange={()=>setFolder({...folder,scripts:folder.scripts.map(item=>item===d?{...item,selected:!item.selected}:item)})}/>
+                    <button type="button" className="truncate" title={d.path} aria-pressed={d===currentDoc} onClick={()=>setActiveDoc(d.path)}>{d.path}</button>
+                </div>)}
+                <button type="button" data-active={!currentDoc} aria-pressed={!currentDoc} onClick={()=>setActiveDoc("")}>手动输入{source.trim()?" · 已包含":""}</button>
+            </div>:null}
+        </section>
         <div className="studio-tools"><label>分段<select value={split} onChange={e=>setSplit(e.target.value as typeof split)}>
             <option value="headings">识别镜头标题</option><option value="paragraphs">按空行分段</option><option value="lines">每行一段</option>
         </select></label>
         <label>视频模型<select value={model} onChange={e=>setModel(e.target.value)}><option value="">跟随画布</option>{models.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label></div>
-        <textarea autoFocus className="story-input" value={source} onChange={e=>setSource(e.target.value)} aria-label="分镜脚本"
+        <textarea autoFocus key={activeDoc} className="story-input" disabled={busy} value={currentDoc?.text??source} onChange={e=>{
+            const text=e.target.value;
+            if(folder&&currentDoc)setFolder({...folder,scripts:folder.scripts.map(item=>item===currentDoc?{...item,text}:item)});
+            else setSource(text);
+        }} aria-label={currentDoc?.path||"分镜脚本"}
             placeholder={"粘贴完整分镜，支持「第 07 段」「镜头 01」等标题。\n\n镜头 01　5 秒　9:16\n@C01_分面姑娘双手.png　挑起一束面条。\n\n镜头 02　6 秒　9:16\n@P01_产品.png　特写包装。"} />
         <div className="studio-tools">
             <label><input type="checkbox" checked={match} onChange={e=>setMatch(e.target.checked)}/>匹配正文中的名称和别名</label>
             <label><input type="checkbox" checked={library} onChange={e=>setLibrary(e.target.checked)}/>从团队库补充素材</label>
         </div>
-        {library&&error?<p className="studio-msg">仅匹配当前画布。{error}</p>:null}
+        {library&&error?<p className="studio-msg">团队库暂时不可用，仍可使用画布和文件夹内的图片。{error}</p>:null}
         {plans.length?<div className="studio-list">{plans.map((plan,i)=>{
             const rate=estimate({...config,model:model||config.videoModel,videoSeconds:plan.seconds||config.videoSeconds,vquality:plan.vquality||config.vquality},profile);
             return <div className="studio-row" key={i}>
                 <span className="studio-index">{String(i+1).padStart(2,"0")}</span>
                 <div className="grow min-w-0"><b className="truncate block" title={plan.title}>{plan.title}</b>
+                    {plan.documentPath?<small className="truncate" title={plan.documentPath}>{plan.documentPath}</small>:null}
                     <small>{plan.refs.length?plan.refs.map(m=>m.name).join("、"):"无素材引用"}</small>
                     {plan.issues.length?<small className="text-amber-600 dark:text-amber-300">{plan.issues.join("、")}，将保留原文</small>:null}
                 </div>
@@ -130,8 +209,8 @@ function Story({project}:{project:StudioProject}){
             </div>;
         })}</div>:<p>识别后先预览分段和引用。创建节点不会发起付费请求。</p>}
         {note}
-        <footer><small>{plans.length} 个分镜 · 将导入 {extras.size} 份团队素材</small>
-            <Button disabled={busy||!plans.length||(library&&loading)} onClick={()=>void action(insert)}><Plus className="size-4"/>创建视频节点</Button>
+        <footer><small>{plans.length} 个分镜{pictures.length?" · "+pictures.length+" 张本机图片":""} · {extras.size} 份团队素材</small>
+            <Button disabled={busy||(!plans.length&&!pictures.length)||!!(plans.length&&library&&loading)} onClick={()=>void action(insert)}><Plus className="size-4"/>{!plans.length&&pictures.length?"导入图片":"创建视频节点"}</Button>
         </footer>
     </>;
 }

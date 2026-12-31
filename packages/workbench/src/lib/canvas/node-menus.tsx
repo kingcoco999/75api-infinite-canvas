@@ -1,4 +1,4 @@
-import { Copy, Group, Trash2, Ungroup, ListVideo, Download } from "lucide-react";
+import { Copy, Group, Trash2, Ungroup, ListVideo, Download, Expand } from "lucide-react";
 import type { PluginMenuItem } from "@infinite-canvas/plugin-sdk";
 import { canvasApply, canvasDeleteNodes, canvasGroupNodes, canvasUngroupNodes, menus, nodeDuplicate } from "@infinite-canvas/plugin-sdk/builtin";
 import { hostActions } from "./host-actions";
@@ -7,7 +7,7 @@ import { ArrangeMediaMenu } from "@workbench/components/canvas/arrange-media-men
 import { toast } from "sonner";
 import { downloadNumbered } from "./studio-batch";
 import { studioEnabled, useStudio } from "./studio";
-import { selectedMedia } from "./arrange-media";
+import { canEnlargeVideoFrames, enlargeVideoFrames, selectedMedia } from "./arrange-media";
 import { disconnectReferenceOps } from "./canvas-resource-references";
 import type { CanvasSession } from "./canvas-session";
 
@@ -42,10 +42,25 @@ export function registerCanvasNodeMenus(session: CanvasSession) {
                     disabled: !ctx.commands.canExecute(nodeDuplicate, { nodeId: target.nodeId }, options),
                     run: () => ctx.commands.execute(nodeDuplicate, { nodeId: target.nodeId }, options),
                 }];
-                if (selectedMedia(canvas.getNodes(), new Set(nodeIds)).length >= 2) {
+                const selected = new Set(nodeIds);
+                const media = selectedMedia(canvas.getNodes(), selected);
+                if (media.length >= 2) {
                     actions.push({ id: "builtin:arrange-media", type: "content", title: "规整排列", Content: ArrangeMediaMenu });
                 }
-                if (studioEnabled && selectedMedia(canvas.getNodes(), new Set(nodeIds)).length) {
+                if (media.some(n => n.type === "video") && canEnlargeVideoFrames(canvas.getSnapshot(), selected)) {
+                    actions.push({
+                        id: "builtin:enlarge-videos", type: "action", icon: <Expand />, title: "放大视频框",
+                        tooltip: "按参考图宽度等比放大并排好选中的视频，不改变输出分辨率",
+                        run: async () => {
+                            const snapshot = canvas.getSnapshot();
+                            if (snapshot.selection.nodeIds.length !== selected.size || snapshot.selection.nodeIds.some(id => !selected.has(id))) return;
+                            const ops = enlargeVideoFrames(snapshot, selected);
+                            if (ops.length) await canvas.transact(ops);
+                            else toast.info("视频框已达到参考宽度。");
+                        },
+                    });
+                }
+                if (studioEnabled && media.length) {
                     actions.push({ id:"builtin:studio-batch", type:"action", title:"批量生成", icon:<ListVideo />, tooltip:"预估费用并生成视频",
                         run:() => { useStudio.getState().show("batch",nodeIds); } });
                     actions.push({ id:"builtin:studio-save", type:"action", title:"编号下载", icon:<Download />, tooltip:"按画布顺序打包下载",

@@ -2,17 +2,21 @@ import { nanoid } from "nanoid";
 import { CanvasNodeType, type CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { CanvasDocumentOp } from "@infinite-canvas/shared/canvas/ops/apply";
 import { uploadMediaFile } from "@workbench/services/file-storage";
-import { applyNodeConfigPatch, createCanvasNode, imageMetadata, videoMetadata } from "./canvas-node-factory";
+import { createCanvasNode, imageMetadata, videoMetadata } from "./canvas-node-factory";
 import { prepareImage } from "./canvas-session-media";
-import { fitNodeSize } from "./canvas-node-size";
+import { fitNodeSize, nodeSizeFromRatio, referenceWidth, videoGrid } from "./canvas-node-size";
 import { indexMedia, mediaMentions } from "./media-mentions";
 import { mediaExtension } from "./canvas-resource-references";
 import { readNodeResource } from "./node-registry";
 import { studio, type TeamAsset, type StudioProject } from "./studio";
 import type { Shot } from "./studio-script";
+import type { FolderPicture } from "./studio-folder";
+import { registerCanvasNodeAsset } from "./register-canvas-asset";
 
-type Match = { local?:CanvasNodeData; shared?:TeamAsset; name:string };
-export type Plan = Shot & { refs: Match[]; issues:string[] };
+type Match = { local?:CanvasNodeData; shared?:TeamAsset; picture?:FolderPicture; name:string };
+type ScriptShot = Shot & { documentPath?:string };
+export type Plan = ScriptShot & { refs: Match[]; issues:string[] };
+const directory = (path:string) => path.slice(0,path.lastIndexOf("/")+1);
 const key=(value:string)=>value.normalize("NFC").trim().toLowerCase();
 const titles=(name:string,aliases:string[])=>{
     const stem=name.replace(mediaExtension,"");
@@ -23,7 +27,7 @@ function aliases(node:CanvasNodeData) {
     const a=node.metadata?.studioAliases;
     return Array.isArray(a)?a.filter(v=>typeof v==="string") as string[]:[];
 }
-export function matchScenes(shots:Shot[], nodes:CanvasNodeData[], library:TeamAsset[], useNames:boolean) {
+export function matchScenes(shots:ScriptShot[], nodes:CanvasNodeData[], library:TeamAsset[], useNames:boolean, pictures:FolderPicture[]=[]) {
     const local=nodes.filter(n=>["video","image"].includes(n.type) && !!(n.metadata?.storageKey || n.metadata?.content || n.metadata?.images?.some(i=>i.storageKey||i.content)));
     const names=new Map<string,Match[]>();
     const index=(name:string,item:Match)=>{
@@ -36,6 +40,10 @@ export function matchScenes(shots:Shot[], nodes:CanvasNodeData[], library:TeamAs
     for(const n of local){
         const item={local:n,name:n.title};
         for(const alias of titles(n.title,aliases(n)))index(alias,item);
+    }
+    for(const picture of pictures){
+        const item={picture,name:picture.name};
+        for(const alias of titles(picture.file.name,[picture.path,picture.name]))index(alias,item);
     }
     for(const asset of library){
         const existing=local.find(n=>n.metadata?.studioAssetId===asset.id);
@@ -51,12 +59,15 @@ export function matchScenes(shots:Shot[], nodes:CanvasNodeData[], library:TeamAs
     }
     const find=indexMedia(local,"");
     const lookup=(name:string)=>names.has(key(name))?[]:find(name);
+    const byLength=useNames?[...names.keys()].sort((a,b)=>b.length-a.length):[];
     return shots.map((shot):Plan=>{
         const refs=new Set<Match>(), issues=new Set<string>();
         const select=(name:string)=>{
             const candidates=names.get(key(name))??[];
+            const folder=candidates.filter(c=>c.picture);
+            const nearby=shot.documentPath ? folder.filter(c=>directory(c.picture!.path)===directory(shot.documentPath!)) : [];
             const exact=candidates.filter(c=>c.local && key(c.name)===key(name));
-            const chosen=exact.length?exact:candidates;
+            const chosen=nearby.length?nearby:folder.length?folder:exact.length?exact:candidates;
             if(chosen.length===1){refs.add(chosen[0]);return chosen[0];}
             issues.add((chosen.length?"重名":"未找到")+" @"+name);
         };
@@ -73,7 +84,7 @@ export function matchScenes(shots:Shot[], nodes:CanvasNodeData[], library:TeamAs
         remaining=key(remaining+source.slice(cursor));
         if(useNames){
             const matches=new Set<Match>();
-            for(const alias of [...names.keys()].sort((a,b)=>b.length-a.length)){
+            for(const alias of byLength){
                 if(!alias||!remaining.includes(alias))continue;
                 // Short Latin aliases are only considered as whole identifiers.
                 if(/^[a-z0-9_]+$/.test(alias) && !new RegExp("(^|[^a-z0-9_])"+alias+"($|[^a-z0-9_])").test(remaining))continue;
@@ -103,45 +114,91 @@ async function prepareShared(asset:TeamAsset,signal:AbortSignal) {
     return {...node,title:asset.name,...fitNodeSize(media.width||1280,media.height||720)};
 }
 
-export async function insertScenes(project:StudioProject,plans:Plan[],model?:string,assets:TeamAsset[]=[]) {
+export async function insertScenes(project:StudioProject,plans:Plan[],model?:string,assets:TeamAsset[]=[],pictures:FolderPicture[]=[],videoSize="16:9") {
     const {session}=project;
     const all=new Map(assets.map(a=>[a.id,a]));
     for(const shot of plans)for(const match of shot.refs)if(match.shared)all.set(match.shared.id,match.shared);
     const prepared=new Map<string,CanvasNodeData>();
+    const imageNodes=new Map<FolderPicture,CanvasNodeData>();
+    const existingImages=new Map(session.getSnapshot().nodes.filter(n=>n.type===CanvasNodeType.Image && n.metadata?.storageKey)
+        .map(n=>[n.metadata?.studioFolderImage,n]));
+    const folderImages=new Set([...pictures,...plans.flatMap(p=>p.refs.flatMap(r=>r.picture?[r.picture]:[]))]);
+    for(const picture of folderImages){
+        session.signal.throwIfAborted();
+        const previous=existingImages.get(picture.id);
+        if(previous && previous.title===picture.name){imageNodes.set(picture,previous);continue;}
+        const media=await prepareImage(picture.file,session.signal).catch(()=>{
+            throw Error("无法读取图片「"+picture.path+"」，请先取消勾选这张图片或更换格式。");
+        });
+        const node=createCanvasNode(CanvasNodeType.Image,{x:0,y:0},{
+            ...imageMetadata(media), studioFolderImage:picture.id, studioAliases:titles(picture.file.name,[picture.path])
+        });
+        const image={...node,title:picture.name,...fitNodeSize(media.width,media.height)};
+        imageNodes.set(picture,image);
+        prepared.set("folder:"+picture.id,image);
+    }
     for(const item of all.values())prepared.set(item.id,await prepareShared(item,session.signal));
     session.signal.throwIfAborted();
     const snapshot=session.getSnapshot();
+    for(const [picture,node] of imageNodes) {
+        if(!prepared.has("folder:"+picture.id) && !snapshot.nodes.some(n=>n.id===node.id && n.metadata?.storageKey===node.metadata?.storageKey))
+            throw Error("画布图片已变化，请重新预览。");
+    }
     const center=project.center();
     const existing=snapshot.nodes.reduce((r,n)=>Math.max(r,n.position.x+n.width),-Infinity);
-    const left=Math.max(center.x-320,existing+150);
-    let y=center.y-225;
+    // Scale the initial layout to the typical reference, including reused images.
+    const sources=new Set([...prepared.values(),...imageNodes.values()]);
+    for(const plan of plans)for(const ref of plan.refs)if(ref.local)sources.add(ref.local);
+    const unit=referenceWidth(sources);
+    const gapX=Math.round(unit*.16),gapY=Math.round(unit*.2);
+    const lane=Math.round(unit*(1+Math.min(.5,plans.reduce((sum,p)=>sum+p.refs.length,0)/100)));
+    const left=Math.max(center.x-unit/2,existing+(prepared.size?unit*.4:lane));
+    const frames=plans.map(p=>nodeSizeFromRatio(p.size||videoSize,unit,unit*2)??{width:unit,height:unit*9/16});
+    const shotUnits=frames.reduce((sum,frame)=>sum+frame.height/unit,0);
+    // For many portrait shots use a taller grid, keeping the reading order left to right.
+    const side=Math.sqrt(prepared.size);
+    const rows=Math.max(side,Math.min(side*1.25,shotUnits));
+    const columns=rows?Math.ceil(prepared.size/rows):1;
     const ops:CanvasDocumentOp[]=[],ids:string[]=[];
-    let widest=0;
+    let x=left,y=0,right=left,rowHeight=0,placed=0;
     for(const node of prepared.values()){
-        node.position={x:left,y};
-        y+=node.height+70;
-        widest=Math.max(widest,node.width);
+        if(placed && placed%columns===0){
+            x=left;y+=rowHeight+gapY;rowHeight=0;
+        }
+        node.position={x,y};
+        right=Math.max(right,x+node.width);
+        rowHeight=Math.max(rowHeight,node.height);
+        x+=node.width+gapX;placed++;
+    }
+    const gridHeight=y+rowHeight;
+    for(const node of prepared.values()){
+        node.position.y+=center.y-gridHeight/2;
         ops.push({type:"add_node",node});
         if(!plans.length)ids.push(node.id);
     }
-    const start=left+(widest?widest+170:0);
-    y=center.y-225;
-    for(const plan of plans){
-        const node=applyNodeConfigPatch(createCanvasNode(CanvasNodeType.Video,center),{
+    const videos=videoGrid(frames,unit,gridHeight);
+    const start=prepared.size?right+lane:left;
+    for(const [index,plan] of plans.entries()){
+        const node=createCanvasNode(CanvasNodeType.Video,center,{
+            studioScene:true,
             prompt:plan.prompt,composerContent:plan.prompt, ...(model?{model}:{}), ...(plan.seconds?{seconds:plan.seconds}:{}),
             ...(plan.vquality?{vquality:plan.vquality}:{}), ...(plan.size?{size:plan.size}:{}),
         });
-        node.position={x:start,y};node.title=plan.title;
-        y+=node.height+80;
+        const box=videos.boxes[index];
+        node.width=box.width;
+        node.height=box.height;
+        node.position={x:start+box.x,y:center.y-videos.height/2+box.y};
+        node.title=plan.title;
         ids.push(node.id);ops.push({type:"add_node",node});
         for(const ref of plan.refs){
-            const source=ref.local?snapshot.nodes.find(n=>n.id===ref.local!.id):prepared.get(ref.shared!.id);
+            const source=ref.picture?imageNodes.get(ref.picture):ref.local?snapshot.nodes.find(n=>n.id===ref.local!.id):prepared.get(ref.shared!.id);
             if(!source || (ref.local && source.title!==ref.local.title))throw Error("部分参考素材已变化，请重新预览。");
             ops.push({type:"connect_nodes",connection:{id:nanoid(),fromNodeId:source.id,toNodeId:node.id}});
         }
     }
     if(ops.length){
         await project.commit(ops,ids);
+        for(const [id,node] of prepared)if(id.startsWith("folder:"))void registerCanvasNodeAsset(node,"文件夹导入");
         if(ids.length)project.focus(ids[0]);
     }
     return ids;
