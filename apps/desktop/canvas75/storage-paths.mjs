@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { basename, dirname, join, normalize, parse, resolve, sep } from "node:path";
 import { accessSync, constants, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync,
     readdirSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, statfs, utimes } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, statfs, unlink, utimes } from "node:fs/promises";
 
 const same = (left, right) => resolve(left).toLowerCase() === resolve(right).toLowerCase();
 const inside = (file, root) => same(file, root) || resolve(file).toLowerCase().startsWith(resolve(root).toLowerCase() + sep);
@@ -154,7 +154,45 @@ export function desktopPaths(home, app, dialog, shell) {
         }
     }
 
+    // 单次导出只接受系统选择器返回的目录或当前下载目录，不接受页面传入的任意路径。
+    let exportFolder;
+    const transfers = new Map();
+    async function finishExport(id, discard) {
+        const entry = transfers.get(id);
+        if (!entry) return;
+        transfers.delete(id);
+        await entry.file.close();
+        if (discard) await unlink(entry.path);
+    }
+    async function beginExport({ folder, name }) {
+        const target = folder === downloads() ? downloads() : exportFolder;
+        if (!target || target !== folder || !same(realpathSync(target), target)) throw Error("INVALID_LOCATION");
+        if (typeof name !== "string" || basename(name) !== name || /[<>:"/\\|?*\x00-\x1f]/.test(name) ||
+            /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\.|$)/i.test(name) ||
+            !/\.(mp4|mov|webm|m4v|png|jpg|webp|gif|mp3|wav|ogg|txt|json|bin)$/i.test(name)) throw Error("INVALID_NAME");
+        const parts = parse(name);
+        for (let n = 0; ; n++) {
+            const path = join(target, n ? parts.name + " (" + n + ")" + parts.ext : name);
+            try {
+                const file = await open(path, "wx");
+                const id = randomUUID();
+                transfers.set(id, { file, path });
+                return id;
+            } catch (error) {
+                if (error.code !== "EEXIST") throw error;
+            }
+        }
+    }
     function bindDownloads(wc) {
+        const clearExports = () => {
+            exportFolder = undefined;
+            for (const id of transfers.keys()) void finishExport(id, true).catch(() => {});
+        };
+        wc.on("render-process-gone", clearExports);
+        wc.on("destroyed", clearExports);
+        wc.on("did-start-navigation", (_, _url, sameDocument, mainFrame) => {
+            if (mainFrame && !sameDocument) clearExports();
+        });
         const reserved = new Set();
         wc.session.setDownloadPath(existsSync(downloads()) ? downloads() : systemDownloads);
         wc.session.on("will-download", (_event, item, sender) => {
@@ -210,6 +248,20 @@ export function desktopPaths(home, app, dialog, shell) {
     async function settings(win, request) {
         const { action, kind } = request || {};
         if (action === "list") return describe();
+        if (kind === "downloads") {
+            if (action === "export-start") return beginExport(request);
+            if (action === "export-write") {
+                const entry = transfers.get(request.id);
+                if (!entry || !(request.bytes instanceof Uint8Array)) throw Error("INVALID_EXPORT");
+                await entry.file.writeFile(request.bytes);
+                return;
+            }
+            if (action === "export-cancel") return finishExport(request.id, true);
+            if (action === "export-done") {
+                if (!transfers.has(request.id)) throw Error("INVALID_EXPORT");
+                return finishExport(request.id, false);
+            }
+        }
         if (choosing || !["downloads","cache","workspace"].includes(kind)) throw Error("BUSY");
         choosing = true;
         try {
@@ -223,10 +275,12 @@ export function desktopPaths(home, app, dialog, shell) {
                     save({ downloads: undefined });
                     win.webContents.session.setDownloadPath(systemDownloads);
                 } else if (kind === "cache") save({ nextCache: config.cache ? null : undefined });
-            } else if (action === "choose") {
+            } else if (action === "choose" || (kind === "downloads" && action === "export-choose")) {
                 const labels = { downloads:"选择文件下载目录", cache:"选择缓存所在文件夹", workspace:"选择工作区迁入位置" };
-                const choice = await dialog.showOpenDialog(win, { title: labels[kind], properties: ["openDirectory","createDirectory"] });
-                if (choice.canceled || !choice.filePaths[0]) return describe();
+                const once = action === "export-choose";
+                const choice = await dialog.showOpenDialog(win, { title: once ? "选择本次保存文件夹" : labels[kind],
+                    defaultPath: once ? exportFolder || downloads() : undefined, properties: ["openDirectory","createDirectory"] });
+                if (choice.canceled || !choice.filePaths[0]) return once ? null : describe();
                 const parent = realpathSync(choice.filePaths[0]);
                 const exeDir = dirname(process.execPath);
                 const appDir = /^app-[a-f0-9]{32}$/i.test(basename(exeDir)) ? dirname(exeDir) : exeDir;
@@ -234,6 +288,10 @@ export function desktopPaths(home, app, dialog, shell) {
                     (kind !== "cache" && [config.cache, config.nextCache].some(cache => cache && inside(parent, cache))))
                     throw Error("INVALID_LOCATION");
                 writable(parent);
+                if (once) {
+                    exportFolder = parent;
+                    return parent;
+                }
                 if (kind === "downloads") {
                     save({ downloads: parent });
                     win.webContents.session.setDownloadPath(parent);

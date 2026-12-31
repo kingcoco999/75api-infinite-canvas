@@ -20,7 +20,7 @@ export async function downloadNumbered(project:StudioProject, ids:string[]) {
         title:String(i+1).padStart(Math.max(2,String(media.length).length),"0")+"_"+node.title.replace(/\.(?:png|jpe?g|gif|webp|mp4|mov|webm)$/i,"")}}));
     const signal=AbortSignal.any([project.session.signal,...rows.map(({resource})=>resource.signal)]);
     if(!await exportCanvasNodes(rows,signal))return;
-    return rows.length===1 && rows[0].resource.kind==="video"?"已开始下载视频。":"已打包 "+rows.length+" 个文件。";
+    return rows.some(row=>row.resource.kind==="video")?"已保存 "+rows.length+" 个文件。":"已打包 "+rows.length+" 个文件。";
 }
 export function planBatch(project:StudioProject, ids:string[], config:AiConfig) {
     const snapshot=project.session.getSnapshot();

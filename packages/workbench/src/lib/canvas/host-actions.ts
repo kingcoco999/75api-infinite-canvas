@@ -4,6 +4,7 @@ import { builtinPlugin } from "@workbench/lib/plugins/registry";
 import { canvasBinding, canvasFor } from "@workbench/lib/plugins/runtime";
 import { hostTransactions } from "./host-transaction";
 import type { CanvasSession } from "./canvas-session";
+import type { DownloadFolder } from "./video-download";
 
 type Nodes = { nodeId: string };
 type Media = { nodeId?: string; position?: Position; rememberFolder?: boolean };
@@ -31,7 +32,11 @@ export type HostActionMap = {
     canvasPasteNodes: [{ fragment: CanvasClipboardFragment; position: Position }, CanvasSnapshot];
     canvasExportProject: [void, void];
     canvasExportNodes: [{ nodeIds: string[] }, boolean];
-    canvasNameVideos: [{ videos: { title: string; extension: string }[]; zipped: boolean }, string[] | null];
+    canvasNameVideos: [{
+        videos: { title: string; extension: string }[];
+        total: number;
+        save: (names: string[], folder: DownloadFolder | undefined, progress: (completed: number) => void) => Promise<void>;
+    }, boolean];
     canvasOpenMediaPicker: [Media, void];
     canvasOpenShortcuts: [void, void];
     canvasOpenClearConfirmation: [void, void];

@@ -8,6 +8,7 @@ import { readMediaBlob } from "@workbench/services/file-storage";
 import { readImageBlob } from "@workbench/services/image-storage";
 import { exportProjectArchive } from "./work-archive";
 import { hostActions } from "./host-actions";
+import { writeDownload } from "./video-download";
 import type { CanvasProject } from "@workbench/stores/canvas/use-canvas-store";
 import type { readNodeResource } from "./node-registry";
 
@@ -26,13 +27,6 @@ export async function exportCanvasNodes(targets: readonly { node: ReadonlyCanvas
         const left = targets[a.index].node, right = targets[b.index].node;
         return left.position.y - right.position.y || left.position.x - right.position.x || left.id.localeCompare(right.id);
     });
-    const videoNames = new Map<number, string>();
-    if (videos.length) {
-        const names = await hostActions.canvasNameVideos({ videos, zipped: targets.length > 1 }, signal);
-        if (!names) return false;
-        signal.throwIfAborted();
-        videos.forEach(({ index }, i) => videoNames.set(index, names[i]));
-    }
     const used = new Set<string>();
     const uniqueName = (base: string, ext: string) => {
         const safe = safeFileName(base) || "元素";
@@ -42,9 +36,9 @@ export async function exportCanvasNodes(targets: readonly { node: ReadonlyCanvas
         return name;
     };
 
-    const results = await Promise.allSettled(targets.map(async ({ node, resource }, index) => {
+    async function readTarget({ node, resource }: (typeof targets)[number]) {
         signal.throwIfAborted();
-        const title = videoNames.get(index) ?? (node.title || node.type);
+        const title = node.title || node.type;
         if (!resource) return { title, ext: "json", data: JSON.stringify(serializeStorageData(node), null, 2) };
         if (resource.kind === "text") return { title, ext: "txt", data: resource.text! };
         const blob = resource.kind === "image"
@@ -52,17 +46,30 @@ export async function exportCanvasNodes(targets: readonly { node: ReadonlyCanvas
             : await readMediaBlob(resource.storageKey, resource.url, { signal });
         const ext = resource.kind === "video" ? videoExtension(blob.type || node.metadata?.mimeType, node.title) : fileExtension(blob.type, resource.storageKey ?? "");
         return { title, ext, data: blob };
-    }));
+    }
+    if (videos.length) {
+        const ordered = [...videos.map(({ index }) => targets[index]), ...targets.filter(({ resource }) => resource?.kind !== "video")];
+        let completed = 0;
+        return hostActions.canvasNameVideos({
+            videos, total: ordered.length,
+            async save(names, folder, progress) {
+                // 重试从失败的文件继续，已写好的视频无需再下载。
+                while (completed < ordered.length) {
+                    const { title, ext, data } = await readTarget(ordered[completed]);
+                    const name = safeFileName(names[completed] ?? title) + "." + ext;
+                    await writeDownload(folder, name, data instanceof Blob ? data : new Blob([data]), signal);
+                    progress(++completed);
+                }
+            },
+        }, signal);
+    }
+    const results = await Promise.allSettled(targets.map(readTarget));
     signal.throwIfAborted();
     const files = results.map((result) => {
         if (result.status === "rejected") throw result.reason;
         const { title, ext, data } = result.value;
         return { name: uniqueName(title, ext), data };
     });
-    if (files.length === 1 && videos.length === 1 && files[0].data instanceof Blob) {
-        saveAs(files[0].data, files[0].name);
-        return true;
-    }
     const zip = await createZip(files);
     signal.throwIfAborted();
     saveAs(zip, `画布元素-${targets.length}个.zip`);
@@ -80,7 +87,7 @@ function videoExtension(mimeType?: string, title?: string) {
 }
 
 function safeFileName(value: string) {
-    return value.replace(/[\\/:*?"<>|]/g, "_");
+    return value.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
 }
 
 function fileExtension(mimeType: string, storageKey: string) {
